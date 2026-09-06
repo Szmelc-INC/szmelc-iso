@@ -1,0 +1,7 @@
+work/
+out/
+profile/*
+!profile/.gitkeep
+*.iso
+bin/szmelc-config/szmelc-config
+.build-cache/
