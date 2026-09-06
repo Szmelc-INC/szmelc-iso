@@ -578,7 +578,11 @@ func emitProfiledef(cfg map[string]any, srcFiles []string) error {
 	fp.WriteString("  [\"/root\"]=\"0:0:750\"\n")
 	fp.WriteString("  [\"/root/.automated_script.sh\"]=\"0:0:755\"\n")
 	fp.WriteString("  [\"/root/.gnupg\"]=\"0:0:700\"\n")
-	fp.WriteString("  [\"/etc/systemd/system/szmelc-firstboot.sh\"]=\"0:0:755\"\n")
+	// Only claim the first-boot script when the hook that generates it is set —
+	// archiso chmods every file_permissions entry and a missing target is fatal.
+	if v, ok := getString(cfg, "hooks.on_first_boot"); ok && strings.TrimSpace(v) != "" {
+		fp.WriteString("  [\"/etc/systemd/system/szmelc-firstboot.sh\"]=\"0:0:755\"\n")
+	}
 	for _, f := range getTableSlice(cfg, "files") {
 		dst, _ := f["dst"].(string)
 		mode, _ := f["mode"].(string)

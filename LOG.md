@@ -4,8 +4,16 @@
 
 **Done.** `make build` reads `examples/base/szmelc.toml`, assembles an archiso
 profile, builds the `szmelc-welcome` local package, runs the hooks, and calls
-`mkarchiso` **rootless** (no sudo) to produce `out/*.iso`. `make test` boots it
-headless in QEMU over a serial console and asserts a login prompt.
+`mkarchiso` **rootless** (no sudo, no pkexec) to produce `out/*.iso`.
+`make test` boots it headless in QEMU over a serial console and asserts a
+login prompt.
+
+Verified builds (both rootless, both boot):
+
+| config | ISO | mkarchiso | boot to `archiso login:` |
+|--------|-----|-----------|--------------------------|
+| `examples/base/szmelc.toml` | `szmelcos-…-x86_64.iso`, 1.27 GB | 101 s | 45 s |
+| `builds/baseline/szmelc.toml` | `baselineos-…-x86_64.iso`, 1.24 GB | 104 s | 45 s |
 
 Key environment facts established during bring-up:
 
@@ -23,7 +31,8 @@ Key environment facts established during bring-up:
 Partly present, not acceptance-tested:
 
 - config split/merge: **done** (`make config-split` / `config-merge`,
-  `szmelc-config` deep-merge with the `key!` replace rule).
+  `szmelc-config` deep-merge with the `key!` replace rule). `make check`
+  covers append / replace / last-wins / deep-merge / round-trip.
 - `[[files]]` host→target mapping: **done**, drives archiso `file_permissions`.
 - local PKGBUILD integration: **basic** — plain rootless `makepkg`, not a clean
   chroot.

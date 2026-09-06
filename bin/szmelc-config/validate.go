@@ -42,6 +42,24 @@ type finding struct {
 	msg   string
 }
 
+// knownKeys are the dotted paths the schema above accepts. Used to tell a
+// legitimate `packages!` (array-replace marker) from a genuine typo.
+var knownKeys = map[string]bool{
+	"os.name": true, "os.label": true, "os.edition": true,
+	"os.arch": true, "os.bootmodes": true,
+	"pacman.repos": true, "pacman.packages": true, "pacman.local_packages": true,
+	"files": true, "hooks": true,
+}
+
+// stripBangs removes a trailing "!" from every "."-separated segment.
+func stripBangs(k string) string {
+	parts := strings.Split(k, ".")
+	for i, p := range parts {
+		parts[i] = strings.TrimSuffix(p, "!")
+	}
+	return strings.Join(parts, ".")
+}
+
 var modeRe = regexp.MustCompile(`^0?[0-7]{3,4}$`)
 
 func projectRoot(configPath string) string {
@@ -93,9 +111,17 @@ func cmdValidate(args []string) error {
 			continue
 		}
 		for _, key := range md.Undecoded() {
-			k := key.String()
+			// Join the raw segments rather than key.String(), which re-quotes
+			// any segment containing "!" (the array-replace marker).
+			k := strings.Join(key, ".")
 			// hooks.* is an open map, keep it quiet.
 			if strings.HasPrefix(k, "hooks.") {
+				continue
+			}
+			// A trailing "!" is the documented array-replace marker, not part
+			// of the key name — `packages!` is `packages`. Strip it (on any
+			// segment) before deciding whether the key is really unknown.
+			if stripped := stripBangs(k); stripped != k && knownKeys[stripped] {
 				continue
 			}
 			add("red", "%s: unknown key %q", filepath.Base(f), k)

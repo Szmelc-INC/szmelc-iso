@@ -24,10 +24,15 @@ make CONFIG=path/to/config.d/          build      # a directory = split config
 
 ## Requirements
 
-`archiso` (≥ 89), `go`, `qemu` for `make test`. **No root needed** — builds run
-rootless via `mkarchiso`'s user-namespace path (`pacstrap -N`). Unprivileged
-user namespaces must be enabled (`sysctl kernel.unprivileged_userns_clone=1`,
-and `/etc/subuid` + `/etc/subgid` entries for your user — the Arch default).
+`archiso` (≥ 89), `go`, `qemu` for `make test`. **No root needed, no sudo, no
+pkexec** — builds run rootless via `mkarchiso`'s user-namespace path
+(`pacstrap -N` + `unshare --map-auto --map-root-user`). Unprivileged user
+namespaces must be enabled (`sysctl kernel.unprivileged_userns_clone=1`, and
+`/etc/subuid` + `/etc/subgid` entries for your user — the Arch default).
+
+One consequence: a rootless build leaves `work/` owned by mapped sub-uids, so
+plain `rm -rf` on it fails. `make clean` handles that (`rmrf` in
+`lib/common.sh` re-runs the removal inside a user namespace).
 
 ## The config
 
@@ -42,6 +47,10 @@ Merge semantics:
 | scalar | last write wins |
 | table | deep-merged |
 | array | **appended** — unless the key ends in `!` (e.g. `packages!`), which **replaces** |
+
+`!` is not a legal TOML bare-key character, so the replace marker must be
+written as a quoted key — `"packages!" = ["only", "these"]`. `make check`
+exercises all three rules.
 
 ### Sections
 
@@ -91,6 +100,7 @@ exported. `$TARGET` is the chroot root (`/`) for `customize_airootfs` and
 Makefile                 entry point (make help = target list)
 bin/szmelc-config/       Go: TOML parse + merge + all derived outputs
 lib/*.sh                 bash: pipeline, profile assembly, validate glue, qemu
+tests/merge_test.sh      merge-semantics + validator tests (make check)
 examples/base/           the anchor config
 examples/broken-*/       deliberately invalid — exercises `make validate`
 builds/baseline/         smallest config that boots

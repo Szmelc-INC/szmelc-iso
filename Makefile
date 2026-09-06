@@ -71,6 +71,10 @@ config-split: $(CFGBIN) ## Explode one TOML file into per-section files (OUTDIR=
 resolve: $(CFGBIN) ## Print the merged config as JSON
 	@$(CFGBIN) resolve "$(CONFIG)"
 
+.PHONY: check
+check: $(CFGBIN) ## Run the merge/validate test suite
+	@bash $(ROOT)/tests/merge_test.sh
+
 ##@ squashfs
 .PHONY: squash
 squash: ## mksquashfs SRC=<dir> [SFS=<out>]
