@@ -19,3 +19,13 @@ Notes on `releng-hyprland/`:
   builds/releng-hyprland`.
 - It is kept verbatim as a reference; converting it to a `szmelc.toml` is a
   separate job.
+
+**Caveat — nested git repos.** `airootfs/root/szmelcinstall` and
+`airootfs/szmelc/szmelcinstall` were already independent git repositories
+before this toolkit existed. `git add` recorded them as **gitlinks**
+(mode `160000`), not as files, so their contents are *not* in this
+repository's history and a fresh clone will find those two directories empty.
+They also show as ` m` / `-dirty` in `git status` because each has
+uncommitted changes of its own — pre-existing state, untouched here. To track
+them properly: commit inside each repo and `git submodule add` it, or remove
+its `.git` directory and re-add the files plainly.
