@@ -1,0 +1,15 @@
+#!/bin/zsh
+
+export BASE="$(pwd)"
+export TARGET="$BASE/airootfs/szmelc/skel"
+export DEVEL="$BASE/DEVEL"
+
+echo "Baseline dir is" $BASE
+echo "Target is" $TARGET
+echo "Devel is" $DEVEL
+echo ""
+echo "Target contents:"
+ls -A $TARGET
+echo ".zsh" && ls -AR $TARGET/.zsh
+
+sed -i '/^source $HOME/.zsh/devel.zsh$/d' $TARGET/.zshrc

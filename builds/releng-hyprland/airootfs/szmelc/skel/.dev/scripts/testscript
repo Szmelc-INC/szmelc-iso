@@ -1,0 +1,3 @@
+#!/usr/bin/env zsh
+
+echo "This is TEST" && echo "Script at $HOME/.zsh/scripts/testscript"

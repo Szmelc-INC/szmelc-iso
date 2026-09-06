@@ -1,0 +1,132 @@
+# ~/.dircolors — 256-color, high-contrast, no eyeball murder
+TERM xterm-256color
+TERM screen-256color
+TERM tmux-256color
+TERM xterm-kitty
+TERM foot
+TERM linux
+
+# Basics
+NORMAL 00
+FILE   00
+DIR    01;34
+LINK   01;36
+EXEC   01;32
+FIFO   33
+SOCK   01;35
+BLK    01;33
+CHR    01;33
+ORPHAN 01;31;41
+MISSING 01;31;41
+SETUID 37;41
+SETGID 30;43
+CAPABILITY 01;37
+
+# Archives
+.tar  01;31
+.tgz  01;31
+.arc  01;31
+.arj  01;31
+.taz  01;31
+.lzh  01;31
+.lzma 01;31
+.tlz  01;31
+.txz  01;31
+.zip  01;31
+.z    01;31
+.Z    01;31
+.dz   01;31
+.gz   01;31
+.bz   01;31
+.bz2  01;31
+.tbz  01;31
+.tbz2 01;31
+.tz   01;31
+.deb  01;31
+.rpm  01;31
+.jar  01;31
+.7z   01;31
+.rz   01;31
+.apk  01;31
+
+# Images
+.jpg  01;35
+.jpeg 01;35
+.png  01;35
+.gif  01;35
+.bmp  01;35
+.ppm  01;35
+.tga  01;35
+.xbm  01;35
+.xpm  01;35
+.tif  01;35
+.tiff 01;35
+.svg  01;35
+.webp 01;35
+.heic 01;35
+
+# Videos
+.mkv  01;35
+.mp4  01;35
+.m4v  01;35
+.mov  01;35
+.avi  01;35
+.wmv  01;35
+.webm 01;35
+
+# Audio
+.mp3  01;33
+.flac 01;33
+.ogg  01;33
+.wav  01;33
+.m4a  01;33
+.opus 01;33
+
+# Code files
+.c     00;36
+.cpp   00;36
+.h     00;36
+.hpp   00;36
+.rs    00;36
+.go    00;36
+.py    00;36
+.rb    00;36
+.php   00;36
+.java  00;36
+.kt    00;36
+.sh    00;36
+.zsh   00;36
+.lua   00;36
+.ts    00;36
+.tsx   00;36
+.js    00;36
+.jsx   00;36
+.css   00;36
+.scss  00;36
+.less  00;36
+.html  00;36
+.md    00;36
+.json  00;36
+.yaml  00;36
+.yml   00;36
+.toml  00;36
+.ini   00;36
+.conf  00;36
+.env   00;36
+.Dockerfile 00;36
+.Makefile   00;36
+.mk         00;36
+
+# Secrets / keys scream red
+.pem   01;31
+.key   01;31
+.p12   01;31
+.kdbx  01;31
+.asc   01;31
+.gpg   01;31
+
+# Backups / temp
+.bak   2
+.tmp   2
+.swp   2
+.swo   2

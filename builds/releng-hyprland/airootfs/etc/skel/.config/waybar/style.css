@@ -1,0 +1,63 @@
+window#waybar {
+  margin: 0px;
+  background-color: rgba(30, 30, 46, 0.4);
+  color: #ffffff;
+}
+
+* {
+  margin: 1;
+  font-family: "JetBrainsMono Nerd Font", sans-serif;
+  font-size: 18px;
+}
+
+#workspaces button {
+  padding: 0 10px;
+}
+
+#workspaces button.active {
+  background: #7aa2f7;
+  color: #000000;
+  border-radius: 5px;
+}
+
+#clock,
+#wireplumber,
+#network,
+#cpu,
+#memory,
+#battery,
+#tray,
+#bluetooth,
+#custom-spotify {
+  padding: 0 10px;
+}
+
+#custom-power {
+  font-size: 14px;
+  padding: 2px 8px;
+  margin-right: 5px;
+  border-radius: 5px;
+}
+
+#workspaces button:hover,
+#clock {
+  font-family: "Fira Sans", "JetBrainsMono Nerd Font", sans-serif;
+  font-size: 22px;
+  font-weight: bold;
+  color: #7aa2f7;
+  padding: 0 14px;         
+}
+
+#clock:hover,
+#wireplumber:hover,
+#network:hover,
+#cpu:hover,
+#memory:hover,
+#battery:hover,
+#tray:hover,
+#bluetooth:hover,
+#custom-spotify:hover,
+#custom-power:hover {
+  border: 1px solid rgba(255,255,255,0.5);
+  border-radius: 5px;
+}

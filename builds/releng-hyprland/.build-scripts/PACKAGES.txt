@@ -1,0 +1,37 @@
+# =========== FONTS =========== 
+adwaita-fonts
+noto-fonts
+noto-fonts-cjk
+noto-fonts-emoji
+noto-fonts-extra
+ttf-jetbrains-mono-nerd
+ttf-nerd-fonts-symbols
+ttf-nerd-fonts-symbols-common
+xorg-fonts-misc
+# XORG support
+xorg-fonts-alias-misc
+xorg-fonts-encodings
+libxfont2
+libfontenc
+# Font Plumbing
+fontconfig
+freetype2
+harfbuzz
+fribidi
+graphite
+libraqm
+pango
+pangomm
+libxft
+libunibreak
+libthai
+# Unicode helpers
+icu
+uchardet
+libutf8proc
+libunistring
+# Image/Text render stack
+cairo
+gdk-pixbuf2
+pixman
+librsvg

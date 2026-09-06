@@ -1,0 +1,16 @@
+configuration {
+    modi: "drun,run,window,ssh";
+    show-icons: true;
+    icon-theme: "Papirus-Dark";
+    font: "JetBrainsMono Nerd Font 16";
+    display-drun: "  Search:";
+    display-run: "  Run:";
+    display-window: "  Window:";
+    display-ssh: "  SSH:";
+    sidebar-mode: true;
+    location: 0;
+    terminal: "kitty";
+    matching: "fuzzy";
+    cycle: true;
+}
+@theme "~/.config/rofi/themes/midnight.rasi"

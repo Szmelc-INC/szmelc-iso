@@ -1,0 +1,71 @@
+#!/usr/bin/env zsh
+
+# Crawl paths & print dir structure from URL like:
+# dir1/
+# files
+#
+# dir2/
+# files...
+
+set -e
+
+# Prompt for URL with default
+print -n "URL to crawl [default: https://packages.szmelc.com/entropy/]: "
+read INPUT
+BASE=${INPUT:-https://packages.szmelc.com/entropy/}
+
+# Ensure trailing slash
+[[ "$BASE" != */ ]] && BASE="${BASE}/"
+
+crawl() {
+  local url="$1"      # full URL of current directory
+  local label="$2"    # label printed as directory header
+
+  # Use your exact base pipeline to get entries
+  local entries
+  entries=$(curl -s "$url" \
+    | grep -oP '(?<=href=")[^"]+' \
+    | grep -v '^\.\./$')
+
+  # Split into files and dirs
+  local -a files dirs
+  local entry
+
+  for entry in ${(f)entries}; do
+    if [[ "$entry" == */ ]]; then
+      dirs+=("${entry%/}")
+    else
+      files+=("$entry")
+    fi
+  done
+
+  # Print directory header
+  echo "$label"
+
+  # Print files in this directory (basename only, like ls -AR block)
+  for f in $files; do
+    echo "$f"
+  done
+
+  echo
+
+  # Recurse into subdirectories
+  local d new_label new_url
+  for d in $dirs; do
+    if [[ "$label" == "./" ]]; then
+      new_label="${d}/"
+    else
+      new_label="${label}${d}/"
+    fi
+    new_url="${url%/}/$d/"
+
+    crawl "$new_url" "$new_label"
+  done
+}
+
+echo
+echo "# TREE of $BASE"
+echo
+
+# Start at root as "./"
+crawl "$BASE" "./"
