@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Mapped via [[files]] with mode 0755 — Phase 2 acceptance checks this is
+# actually executable inside the booted ISO.
+echo "hello from SzmelcOS — $(uname -sr)"

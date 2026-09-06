@@ -1,0 +1,20 @@
+# Deliberately broken — every RED check should fire on this file.
+# Used by the validation-engine tests. Do not "fix" it.
+
+[os]
+# name missing            -> RED: os.name is required
+arch    = "x86_64"
+label   = "WAY_TOO_LONG_LABEL"   # -> RED: label > 11 chars
+flavour = "spicy"                # -> RED: unknown key os.flavour
+
+[pacman]
+packages = ["base", "linux"]
+local_packages = ["does-not-exist"]   # -> RED: no pkgbuilds/does-not-exist/PKGBUILD
+
+[[files]]
+src  = "nope/missing-file"      # -> RED: src not found under overlay/
+dst  = "relative/path"          # -> RED: dst must be absolute
+mode = "77"                     # -> RED: invalid mode
+
+[hooks]
+customize_airootfs = "hooks/nonexistent.sh"   # -> RED: hook file missing

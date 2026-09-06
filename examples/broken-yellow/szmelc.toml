@@ -1,0 +1,17 @@
+# Deliberately suspect — should produce YELLOW warnings but zero RED,
+# so `validate` exits 0. Used by the validation-engine tests.
+
+[os]
+name = "SuspectOS"
+arch = "x86_64"
+
+[pacman]
+packages = []          # -> YELLOW: empty package list
+repos = [
+  { name = "insecure", server = "http://mirror.example.com/$arch" },  # -> YELLOW: not HTTPS
+]
+
+[hooks]
+on_build = '''
+  cp somefile /etc/somewhere    # -> YELLOW: absolute path, did you mean $TARGET?
+'''

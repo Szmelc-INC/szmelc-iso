@@ -1,0 +1,29 @@
+# baseline — the smallest config that still boots. Barely anything customized:
+# no overlay files, no local packages, no custom repos, one trivial hook.
+# Use this as the starting point for a new ISO, or as a control when debugging
+# whether a problem is in the toolkit or in a heavier config.
+#
+#   make CONFIG=builds/baseline/szmelc.toml build
+#   make CONFIG=builds/baseline/szmelc.toml test
+
+[os]
+name      = "BaselineOS"
+label     = "BASELINE"
+edition   = "min"
+arch      = "x86_64"
+bootmodes = ["bios.syslinux.mbr", "uefi-x64.systemd-boot.esp"]
+
+[pacman]
+packages = [
+  "base",
+  "linux",
+  "linux-firmware",
+  "networkmanager",
+  "sudo",
+  "nano",
+]
+
+[hooks]
+on_first_boot = '''
+  systemctl enable --now NetworkManager
+'''
