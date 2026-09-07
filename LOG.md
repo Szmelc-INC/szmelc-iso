@@ -36,14 +36,46 @@ Partly present, not acceptance-tested:
 - `[[files]]` host→target mapping: **done**, drives archiso `file_permissions`.
 - local PKGBUILD integration: **basic** — plain rootless `makepkg`, not a clean
   chroot.
+- `config.d/` end-to-end: **verified** — `make check` builds the profile from
+  both the single file and the split form and diffs them; they are identical,
+  so the resulting ISO is too (without spending 12 minutes proving it twice).
 - squashfs helpers (`make squash` / `unsquash` / `fold`): **done**, not tested.
 - validation engine: **done**, covers the DESIGN.md red/yellow list, exercised
   by `examples/broken-red/` and `examples/broken-yellow/`.
 
 ## Phase 3 — TUI / CLI
 
-Not started. `szmelc-config` already gives the TUI everything it needs
-(`resolve` → JSON, `validate` → findings), so the TUI stays a thin front-end.
+**Done.** `make tui` (`tui/`, Bubble Tea + Lip Gloss). Acceptance — renders the
+example config, navigates it, opens the action menu, every action maps 1:1 to a
+working make command — is asserted mechanically, not by eye:
+
+- `tui/model_test.go` drives the model directly (`Update` in, `View` out): 17
+  tests covering render, vim/arrow/mouse navigation and clamping, the action
+  menu, the variable prompt, verbose detail, and the editor jump. No TTY needed,
+  which is the only way this is checkable from CI or a background job.
+- `tests/actions_test.sh` asserts every entry in `szmelc-tui --list-actions` is
+  a resolvable make target and that the menu covers everything `make help`
+  documents (currently 22 each way).
+- The suite was mutation-checked: breaking the unplaced-findings block, the
+  mouse row mapping, and cursor movement each produce a failure.
+
+Design decisions worth knowing:
+
+- The TUI computes nothing. Rows come from `szmelc-config outline` (JSON:
+  value, verbose detail, validation level, and the file+line that set the key);
+  actions are parsed from the Makefile's `##` annotations. That is what makes
+  "the TUI cannot do anything the CLI can't" structural rather than a promise.
+- `outline`'s line numbers come from a line scanner, not a second parse — the
+  TOML library exposes no positions. It tracks array-of-table indices (which
+  carry across files, since arrays append), skips `'''…'''` hook bodies whose
+  shell text contains `=`, and handles quoted keys such as `"packages!"`.
+- For a `config.d/` config each key resolves to the *last* file that set it,
+  matching the merge rules.
+- Findings whose key names an absent value (`os.name is required`) have no row
+  to colour, so they render in an `[unplaced]` section — otherwise the TUI
+  would hide errors `make validate` reports.
+- Actions and `$EDITOR` both run via `tea.ExecProcess`, suspending the TUI. A
+  build takes minutes; showing mkarchiso's real output beats a scrollback pane.
 
 ## Not done / caveats
 

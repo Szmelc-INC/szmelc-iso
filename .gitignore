@@ -5,8 +5,9 @@ profile/
 .build-cache/
 *.iso
 
-# built binary
+# built binaries
 bin/szmelc-config/szmelc-config
+tui/szmelc-tui
 
 # makepkg build artifacts
 pkgbuilds/*/pkg/

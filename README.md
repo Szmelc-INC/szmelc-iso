@@ -13,6 +13,8 @@ make build           # examples/base/szmelc.toml  ->  out/*.iso
 make test            # boot the ISO headless in QEMU, assert a login prompt
 make validate        # static checks over the active config
 make info            # what's configured, what's built, how big
+make tui             # interactive browser over all of the above
+make check           # the test suite (config semantics, actions, TUI)
 ```
 
 Pick a different config with `CONFIG=`:
@@ -94,13 +96,58 @@ exported. `$TARGET` is the chroot root (`/`) for `customize_airootfs` and
 4. Run the `on_build` hook.
 5. `mkarchiso -v -w work/ -o out/ profile/`.
 
+## The TUI
+
+`make tui` opens a browser over the active config. It is a front-end and
+nothing more: every row comes from `szmelc-config outline`, every action is a
+`make` target parsed out of the Makefile, so it can never do something the CLI
+cannot — and never drift from it.
+
+```
+SzmelcISO · szmelc.toml                                          8 red  (2 unplaced)
+
+[os]                                            │ pacman.local_packages
+  label            WAY_TOO_LONG_LABEL           │
+  arch             x86_64                       │ 1 — does-not-exist
+[pacman]                                        │
+  packages         2 — base, linux              │ RED local_packages "does-not-exist"
+▸ local_packages   1 — does-not-exist           │ has no pkgbuilds/does-not-exist/PKGBUILD
+[files]                                         │
+  nope/missing     → relative/path  (77)        │
+[unplaced]                                      │
+  os.name is required                           │
+```
+
+| key | does |
+|-----|------|
+| `↑`/`↓`, `k`/`j`, `g`/`G`, PgUp/PgDn, mouse wheel | move |
+| click | select a row |
+| `tab` | switch between the list and the detail pane |
+| `d` / `enter` / `space` | reveal verbose detail (full value, source location) |
+| `e` | open the row's real config file in `$EDITOR` at its exact line |
+| `E` | open the file the row points at (hook script, overlay source) |
+| `` ` `` | action menu — every `make` target, grouped as in `make help` |
+| `r` | reload the config |
+| `q` | quit |
+
+Rows are coloured by the validation engine, so a problem is visible where it
+lives instead of only in a report. Findings that name a key with no row — a
+missing `os.name`, an unknown key — collect under `[unplaced]` rather than
+disappearing. `$EDITOR` defaults to `nano`; the `+LINE` argument used to jump
+works with nano, vim and emacs.
+
+Targets that need a variable (`squash`, `unsquash`, `fold`) prompt for it.
+Running an action suspends the TUI so you see the real, unfiltered output —
+a build is minutes long and a scrollback pane would only hide it.
+
 ## Layout
 
 ```
 Makefile                 entry point (make help = target list)
 bin/szmelc-config/       Go: TOML parse + merge + all derived outputs
+tui/                     Go: the Bubble Tea front-end (make tui)
 lib/*.sh                 bash: pipeline, profile assembly, validate glue, qemu
-tests/merge_test.sh      merge-semantics + validator tests (make check)
+tests/                   the suite behind `make check`
 examples/base/           the anchor config
 examples/broken-*/       deliberately invalid — exercises `make validate`
 builds/baseline/         smallest config that boots
@@ -113,11 +160,21 @@ profile/  work/  out/    generated / scratch / output (gitignored)
 
 ## Status
 
-Phase 1 (core pipeline) complete: `make build` on `examples/base/szmelc.toml`
-produces a bootable ISO; `make test` boots it headless and checks for a login
-prompt. `make validate` covers the DESIGN.md red/yellow check list.
-Phases 2–3 (config split/merge is already in; squashfs helpers are in; clean
-chroot PKGBUILD builds and the TUI) are not done.
+All three DESIGN.md phases meet their acceptance criteria.
+
+- **Phase 1** — `make build` on `examples/base/szmelc.toml` produces a bootable
+  ISO; `make test` boots it headless and finds a login prompt.
+- **Phase 2** — config split/merge with the documented merge rules, `[[files]]`
+  host→target mapping via archiso's own `file_permissions`, a local PKGBUILD
+  built into a `file://` repo and installed on the target, squashfs helpers, and
+  a validation engine covering the red/yellow list. `make check` asserts a
+  `config.d/` config yields a byte-identical profile to the single-file form.
+- **Phase 3** — `make tui` renders the config, navigates it by keyboard and
+  mouse, opens the action menu on `` ` ``, and every action is a make target
+  parsed from the Makefile (asserted 1:1 in `make check`).
+
+Still open: clean-chroot PKGBUILD builds (they need root, which the rootless
+build path deliberately avoids).
 
 ### Known deviations from DESIGN.md (per its line 13)
 

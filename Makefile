@@ -19,6 +19,7 @@ CFGBIN      := $(ROOT)/bin/szmelc-config/szmelc-config
 
 .DEFAULT_GOAL := help
 
+##@ General
 .PHONY: help
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*##"; print "SzmelcISO targets:\n"} \
@@ -54,26 +55,51 @@ profile: $(CFGBIN) ## Assemble profile/ from the config without building
 test: ## Boot the latest ISO in headless QEMU and check for a login prompt
 	@source $(LIB)/test.sh && szmelc_test
 
+##@ Interactive
+TUIBIN := $(ROOT)/tui/szmelc-tui
+
+$(TUIBIN): $(wildcard $(ROOT)/tui/*.go) ## (internal) build the TUI binary
+	@cd $(ROOT)/tui && GOFLAGS=-mod=mod go build -o szmelc-tui .
+
+.PHONY: tui
+tui: $(CFGBIN) $(TUIBIN) ## Open the interactive config browser / action menu
+	@$(TUIBIN) --root "$(ROOT)" --config "$(CONFIG)"
+
+.PHONY: tui-build
+tui-build: $(TUIBIN) ## Build the szmelc-tui binary
+
+.PHONY: tui-test
+tui-test: $(CFGBIN) ## Run the TUI's headless render/navigation tests
+	@cd $(ROOT)/tui && go test ./...
+
 ##@ Config
 .PHONY: validate
 validate: $(CFGBIN) ## Run the validation engine over the active config
 	@$(CFGBIN) validate "$(CONFIG)"
 
 .PHONY: config-merge
-config-merge: $(CFGBIN) ## Collapse a config.d/ dir into one TOML doc (OUTFILE= to write)
+config-merge: $(CFGBIN) ## Collapse a config.d/ dir into one TOML doc [OUTFILE=<file>]
 	@$(CFGBIN) merge "$(CONFIG)" $(if $(OUTFILE),-o "$(OUTFILE)",)
 
 .PHONY: config-split
-config-split: $(CFGBIN) ## Explode one TOML file into per-section files (OUTDIR= required)
+config-split: $(CFGBIN) ## Explode one TOML file into per-section files [OUTDIR=<dir>]
 	@$(CFGBIN) split "$(CONFIG)" "$(or $(OUTDIR),$(ROOT)/config.d)"
+
+.PHONY: outline
+outline: $(CFGBIN) ## Print the TUI's row model (value, level, file:line) as JSON
+	@$(CFGBIN) outline "$(CONFIG)"
 
 .PHONY: resolve
 resolve: $(CFGBIN) ## Print the merged config as JSON
 	@$(CFGBIN) resolve "$(CONFIG)"
 
 .PHONY: check
-check: $(CFGBIN) ## Run the merge/validate test suite
+check: $(CFGBIN) $(TUIBIN) ## Run the whole test suite (config, actions, TUI)
 	@bash $(ROOT)/tests/merge_test.sh
+	@echo
+	@bash $(ROOT)/tests/actions_test.sh
+	@echo
+	@cd $(ROOT)/tui && go test ./...
 
 ##@ squashfs
 .PHONY: squash

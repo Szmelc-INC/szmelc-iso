@@ -31,6 +31,9 @@ const usage = `szmelc-config <command> [args]
   split   <file> <outdir>     explode one TOML file into per-section files
   get     <path> <dotted.key> print a single scalar value
   validate <path>             run static checks (red = broken, yellow = suspect)
+  outline <path>              JSON rows for the TUI: value, verbose detail,
+                              validation level, and the file+line that set each
+                              key (so an editor can jump straight to it)
   emit    <path> <what>       derived output for the build pipeline, where <what>:
               profiledef        archiso profiledef.sh
               packages          repo packages, one per line
@@ -62,6 +65,8 @@ func main() {
 		err = cmdGet(os.Args[2:])
 	case "validate":
 		err = cmdValidate(os.Args[2:])
+	case "outline":
+		err = cmdOutline(os.Args[2:])
 	case "emit":
 		err = cmdEmit(os.Args[2:])
 	case "-h", "--help", "help":

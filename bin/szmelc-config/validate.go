@@ -37,9 +37,13 @@ type schema struct {
 	Hooks map[string]string `toml:"hooks"`
 }
 
+// finding is one validation result. Key is the dotted config path it concerns
+// (e.g. "os.label", "files[1].mode") so the TUI can colour that exact row;
+// it is "" when the finding is not about a specific key.
 type finding struct {
-	level string // "red" | "yellow"
-	msg   string
+	Level string `json:"level"` // "red" | "yellow"
+	Key   string `json:"key"`
+	Msg   string `json:"msg"`
 }
 
 // knownKeys are the dotted paths the schema above accepts. Used to tell a
@@ -86,28 +90,27 @@ func projectRoot(configPath string) string {
 	return cwd
 }
 
-func cmdValidate(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: validate <path>")
-	}
-	path := args[0]
+// collectFindings runs every static check over <path> and returns the findings
+// plus the source files that make up the config. Shared by `validate` (which
+// prints them) and `outline` (which attaches them to rows).
+func collectFindings(path string) ([]finding, []string, error) {
 	root := projectRoot(path)
 
 	var findings []finding
-	add := func(level, format string, a ...any) {
-		findings = append(findings, finding{level, fmt.Sprintf(format, a...)})
+	add := func(level, key, format string, a ...any) {
+		findings = append(findings, finding{level, key, fmt.Sprintf(format, a...)})
 	}
 
 	// --- per-file: decode errors (dupes, syntax) + unknown keys (red) ---
 	_, files, err := loadTOMLFiles(path)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	for _, f := range files {
 		var s schema
 		md, derr := toml.DecodeFile(f, &s)
 		if derr != nil {
-			add("red", "%s: %v", filepath.Base(f), derr)
+			add("red", "", "%s: %v", filepath.Base(f), derr)
 			continue
 		}
 		for _, key := range md.Undecoded() {
@@ -124,52 +127,52 @@ func cmdValidate(args []string) error {
 			if stripped := stripBangs(k); stripped != k && knownKeys[stripped] {
 				continue
 			}
-			add("red", "%s: unknown key %q", filepath.Base(f), k)
+			add("red", k, "%s: unknown key %q", filepath.Base(f), k)
 		}
 	}
 
 	// --- merged config: semantic checks ---
 	cfg, _, err := resolveConfig(path)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
-	name := str(cfg, "os.name")
-	if name == "" {
-		add("red", "os.name is required")
+	if str(cfg, "os.name") == "" {
+		add("red", "os.name", "os.name is required")
 	}
 	arch := str(cfg, "os.arch")
 	if arch == "" {
-		add("red", "os.arch is required")
+		add("red", "os.arch", "os.arch is required")
 	} else if arch != "x86_64" {
-		add("yellow", "os.arch=%q — only x86_64 is exercised by this toolkit", arch)
+		add("yellow", "os.arch", "os.arch=%q — only x86_64 is exercised by this toolkit", arch)
 	}
 
 	if label := str(cfg, "os.label"); len(label) > 11 {
-		add("red", "os.label %q is %d chars (ISO 9660 volume id max is 11)", label, len(label))
+		add("red", "os.label", "os.label %q is %d chars (ISO 9660 volume id max is 11)", label, len(label))
 	}
 
 	// [[files]]
-	for _, fe := range getTableSlice(cfg, "files") {
+	for i, fe := range getTableSlice(cfg, "files") {
+		base := fmt.Sprintf("files[%d]", i)
 		src, _ := fe["src"].(string)
 		dst, _ := fe["dst"].(string)
 		mode, _ := fe["mode"].(string)
 		if src == "" || dst == "" {
-			add("red", "[[files]] entry missing src or dst: %v", fe)
+			add("red", base, "[[files]] entry missing src or dst: %v", fe)
 			continue
 		}
 		if !modeRe.MatchString(mode) {
-			add("red", "[[files]] %s: invalid mode %q (want octal like 0644)", src, mode)
+			add("red", base+".mode", "[[files]] %s: invalid mode %q (want octal like 0644)", src, mode)
 		}
 		full := filepath.Join(root, "overlay", src)
 		fi, statErr := os.Stat(full)
 		if statErr != nil {
-			add("red", "[[files]] src not found under overlay/: %s", src)
+			add("red", base+".src", "[[files]] src not found under overlay/: %s", src)
 		} else if fi.Size() > 25*1024*1024 {
-			add("yellow", "[[files]] %s is large (%d MiB) — bloats the ISO", src, fi.Size()/1024/1024)
+			add("yellow", base+".src", "[[files]] %s is large (%d MiB) — bloats the ISO", src, fi.Size()/1024/1024)
 		}
 		if !strings.HasPrefix(dst, "/") {
-			add("red", "[[files]] %s: dst %q must be an absolute target path", src, dst)
+			add("red", base+".dst", "[[files]] %s: dst %q must be an absolute target path", src, dst)
 		}
 	}
 
@@ -177,32 +180,33 @@ func cmdValidate(args []string) error {
 	for _, lp := range getStringSlice(cfg, "pacman.local_packages") {
 		pb := filepath.Join(root, "pkgbuilds", lp, "PKGBUILD")
 		if _, statErr := os.Stat(pb); statErr != nil {
-			add("red", "local_packages %q has no pkgbuilds/%s/PKGBUILD", lp, lp)
+			add("red", "pacman.local_packages", "local_packages %q has no pkgbuilds/%s/PKGBUILD", lp, lp)
 		}
 	}
 
 	// repos
-	for _, r := range getTableSlice(cfg, "pacman.repos") {
+	for i, r := range getTableSlice(cfg, "pacman.repos") {
+		key := fmt.Sprintf("pacman.repos[%d]", i)
 		rn, _ := r["name"].(string)
 		server, _ := r["server"].(string)
 		if server == "" {
-			add("red", "pacman.repos %q has no server", rn)
+			add("red", key, "pacman.repos %q has no server", rn)
 			continue
 		}
 		if !strings.HasPrefix(server, "https://") && !strings.HasPrefix(server, "file://") {
-			add("yellow", "pacman.repos %q server is not HTTPS: %s", rn, server)
+			add("yellow", key, "pacman.repos %q server is not HTTPS: %s", rn, server)
 		}
 	}
 
 	// packages
 	pkgs := getStringSlice(cfg, "pacman.packages")
 	if len(pkgs) == 0 {
-		add("yellow", "pacman.packages is empty — the ISO will be close to unusable")
+		add("yellow", "pacman.packages", "pacman.packages is empty — the ISO will be close to unusable")
 	}
 	seen := map[string]bool{}
 	for _, p := range pkgs {
 		if seen[p] {
-			add("yellow", "pacman.packages lists %q more than once", p)
+			add("yellow", "pacman.packages", "pacman.packages lists %q more than once", p)
 		}
 		seen[p] = true
 	}
@@ -217,6 +221,7 @@ func cmdValidate(args []string) error {
 			}
 			sort.Strings(names)
 			for _, hn := range names {
+				key := "hooks." + hn
 				hv, _ := hm[hn].(string)
 				if looksLikePath(hv) {
 					found := filepath.IsAbs(hv)
@@ -224,39 +229,53 @@ func cmdValidate(args []string) error {
 						_, e := os.Stat(hv)
 						found = e == nil
 					} else {
-						for _, base := range []string{root, anchorDir} {
-							if _, e := os.Stat(filepath.Join(base, hv)); e == nil {
+						for _, b := range []string{root, anchorDir} {
+							if _, e := os.Stat(filepath.Join(b, hv)); e == nil {
 								found = true
 								break
 							}
 						}
 					}
 					if !found {
-						add("red", "hooks.%s points at missing file: %s", hn, hv)
+						add("red", key, "hooks.%s points at missing file: %s", hn, hv)
 					}
 					continue
 				}
-				if strings.Contains(hv, " /etc/") || strings.Contains(hv, " /usr/") || regexp.MustCompile(`(^|\s)(rm|cp|mv|install)\s+[^\n]*\s/(bin|lib|etc|usr|var)/`).MatchString(hv) {
+				if hn == "on_build" && absWriteRe.MatchString(hv) {
 					// crude: an inline build hook touching absolute host-style
 					// paths instead of $TARGET-relative ones.
-					if hn == "on_build" {
-						add("yellow", "hooks.%s writes to an absolute path — did you mean $TARGET/...?", hn)
-					}
+					add("yellow", key, "hooks.%s writes to an absolute path — did you mean $TARGET/...?", hn)
 				}
 			}
 		}
 	}
 
-	// --- report ---
-	reds, yellows := 0, 0
-	for _, f := range findings {
-		if f.level == "red" {
+	return findings, files, nil
+}
+
+var absWriteRe = regexp.MustCompile(`(^|\s)(rm|cp|mv|install|tee)\s+[^\n]*\s/(bin|lib|etc|usr|var|opt)/`)
+
+func countLevels(fs []finding) (reds, yellows int) {
+	for _, f := range fs {
+		if f.Level == "red" {
 			reds++
 		} else {
 			yellows++
 		}
 	}
+	return
+}
+
+func cmdValidate(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: validate <path>")
+	}
+	findings, _, err := collectFindings(args[0])
+	if err != nil {
+		return err
+	}
 	printFindings(findings)
+	reds, yellows := countLevels(findings)
 	fmt.Printf("\n%d red, %d yellow\n", reds, yellows)
 	if reds > 0 {
 		os.Exit(1)
@@ -285,13 +304,13 @@ func printFindings(fs []finding) {
 	// reds first, then yellows, each group stable
 	for _, want := range []string{"red", "yellow"} {
 		for _, f := range fs {
-			if f.level != want {
+			if f.Level != want {
 				continue
 			}
 			if want == "red" {
-				fmt.Println(red("RED   ") + f.msg)
+				fmt.Println(red("RED   ") + f.Msg)
 			} else {
-				fmt.Println(yellow("YELLOW") + " " + f.msg)
+				fmt.Println(yellow("YELLOW") + " " + f.Msg)
 			}
 		}
 	}
