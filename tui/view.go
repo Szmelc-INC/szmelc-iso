@@ -21,9 +21,9 @@ func (m model) View() string {
 
 	switch {
 	case m.menuOpen:
-		return m.overlay(screen, m.viewMenu())
+		return m.modal(m.viewMenu())
 	case m.inputOpen:
-		return m.overlay(screen, m.viewInput())
+		return m.modal(m.viewInput())
 	}
 	return screen
 }
@@ -69,31 +69,36 @@ func (m model) viewList() string {
 		}
 		it := m.out.Items[r.item]
 
+		selected := r.item == m.cursor
 		marker := "  "
-		if r.item == m.cursor {
+		if selected {
 			marker = "▸ "
 		}
-		// The validation engine drives the colour, so problems are visible
-		// in place rather than only in a report.
-		label := truncate(it.Label, w/2)
-		switch it.Level {
-		case "red":
-			label = stRed.Render(label)
-		case "yellow":
-			label = stYellow.Render(label)
-		default:
-			label = stLabel.Render(label)
-		}
+		// Lay out from the plain strings, then style — so the value column
+		// sits in the same place whether or not the row is selected. The
+		// label is capped one short of the column so there is always at
+		// least one space of padding and the column never drifts.
+		label := truncate(marker+it.Label, w/2-1)
+		val := truncate(it.Value, w-w/2-4)
 		pad := w/2 - lipgloss.Width(label)
 		if pad < 1 {
 			pad = 1
 		}
-		val := stValue.Render(truncate(it.Value, w-w/2-4))
-		line := marker + label + strings.Repeat(" ", pad) + val
 
-		if r.item == m.cursor {
-			line = stSelected.Render(truncate(marker+it.Label, w/2) +
-				strings.Repeat(" ", pad) + truncate(it.Value, w-w/2-4))
+		var line string
+		if selected {
+			line = stSelected.Render(label + strings.Repeat(" ", pad) + val)
+		} else {
+			// The validation engine drives the colour, so problems are
+			// visible in place rather than only in a report.
+			st := stLabel
+			switch it.Level {
+			case "red":
+				st = stRed
+			case "yellow":
+				st = stYellow
+			}
+			line = st.Render(label) + strings.Repeat(" ", pad) + stValue.Render(val)
 		}
 		b.WriteString(line + "\n")
 	}
@@ -202,7 +207,9 @@ func (m model) viewInput() string {
 	return stBox.Render(body + "\n\n" + stFooter.Render("enter run · esc cancel"))
 }
 
-// overlay centres a box on top of the rendered screen.
-func (m model) overlay(screen, box string) string {
+// modal centres a box on an otherwise empty screen. The menu deliberately
+// replaces the body rather than floating over it — compositing would buy
+// nothing here and cost a lot of width arithmetic.
+func (m model) modal(box string) string {
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 }

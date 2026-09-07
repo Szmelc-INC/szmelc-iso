@@ -58,7 +58,7 @@ func main() {
 		die(fmt.Errorf("szmelc-config not built at %s — run `make config-engine`", engine))
 	}
 
-	out, err := loadOutline(engine, cfg)
+	out, err := loadOutline(engine, cfg, root)
 	if err != nil {
 		die(err)
 	}

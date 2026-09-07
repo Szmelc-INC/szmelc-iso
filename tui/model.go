@@ -133,17 +133,23 @@ type ranMsg struct {
 }
 
 func (m model) reloadCmd() tea.Cmd {
-	engine, cfg := m.engine, m.cfgPath
+	engine, cfg, root := m.engine, m.cfgPath, m.root
 	return func() tea.Msg {
-		out, err := loadOutline(engine, cfg)
+		out, err := loadOutline(engine, cfg, root)
 		return reloadedMsg{out, err}
 	}
 }
 
 // loadOutline runs `szmelc-config outline` and decodes it.
-func loadOutline(engine, cfg string) (Outline, error) {
+//
+// root is passed through as SZMELC_ROOT because the engine resolves overlay/
+// and pkgbuilds/ against it. Without this it falls back to walking up from the
+// config, so a config kept outside the checkout would report [[files]] and
+// local_packages as missing — reds the CLI never shows.
+func loadOutline(engine, cfg, root string) (Outline, error) {
 	var o Outline
 	cmd := exec.Command(engine, "outline", cfg)
+	cmd.Env = append(os.Environ(), "SZMELC_ROOT="+root)
 	cmd.Stderr = os.Stderr
 	b, err := cmd.Output()
 	if err != nil {
@@ -213,6 +219,14 @@ func (m model) onKey(msg tea.KeyMsg) (model, tea.Cmd) {
 			m.input.Blur()
 			if a == nil || val == "" {
 				m.status, m.statusErr = "cancelled — no value given", true
+				return m, nil
+			}
+			// Only the first required variable is prompted for. No current
+			// target documents two; if one ever does, say so rather than
+			// running it half-configured.
+			if len(a.Vars) > 1 {
+				m.status, m.statusErr = fmt.Sprintf(
+					"make %s needs %v — run it from the shell", a.Name, a.Vars), true
 				return m, nil
 			}
 			return m, m.runAction(*a, map[string]string{a.Vars[0]: val})

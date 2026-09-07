@@ -49,15 +49,26 @@ Partly present, not acceptance-tested:
 example config, navigates it, opens the action menu, every action maps 1:1 to a
 working make command — is asserted mechanically, not by eye:
 
-- `tui/model_test.go` drives the model directly (`Update` in, `View` out): 17
-  tests covering render, vim/arrow/mouse navigation and clamping, the action
-  menu, the variable prompt, verbose detail, and the editor jump. No TTY needed,
-  which is the only way this is checkable from CI or a background job.
+- `tui/model_test.go` drives the model directly (`Update` in, `View` out): 20
+  tests covering render, vim/arrow/mouse navigation and clamping, list
+  scrolling and click mapping in a scrolled window, column alignment, the
+  action menu, the variable prompt, verbose detail, and the editor jump. No
+  TTY needed, which is the only way this is checkable from CI or a background
+  job.
+- The real binary was also run end-to-end in a pty (`script` with an explicit
+  `stty` size — script gives the pty no window size otherwise, and the TUI
+  correctly renders its "terminal too small" guard instead): it starts,
+  renders the anchor config, and exits 0 on `q`.
 - `tests/actions_test.sh` asserts every entry in `szmelc-tui --list-actions` is
   a resolvable make target and that the menu covers everything `make help`
   documents (currently 22 each way).
-- The suite was mutation-checked: breaking the unplaced-findings block, the
-  mouse row mapping, and cursor movement each produce a failure.
+- The suite was mutation-checked rather than trusted: breaking the
+  unplaced-findings block, the mouse row mapping, the scroll offset, cursor
+  movement, the label column cap, or the root pass-through each produces a
+  failure. Two tests were rewritten because the first version could not fail —
+  one compared a screen row against the same constant the code used, the other
+  matched text the detail pane echoed. Both now derive positions from the
+  rendered output.
 
 Design decisions worth knowing:
 
@@ -76,6 +87,10 @@ Design decisions worth knowing:
   would hide errors `make validate` reports.
 - Actions and `$EDITOR` both run via `tea.ExecProcess`, suspending the TUI. A
   build takes minutes; showing mkarchiso's real output beats a scrollback pane.
+- The TUI passes its `--root` to the engine as `SZMELC_ROOT`. Without it the
+  engine falls back to walking up from the config, so a config kept outside
+  the checkout resolved `overlay/` and `pkgbuilds/` against the wrong tree and
+  showed reds the CLI did not. Regression-tested.
 
 ## Not done / caveats
 
