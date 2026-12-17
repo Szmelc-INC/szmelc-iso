@@ -14,6 +14,7 @@ func TestKnownFailures(t *testing.T) {
 		"cp: error writing 'x': No space left on device":                                                     "disk-full",
 		"!! missing required tool: mkarchiso":                                                                "missing-tool",
 		"!! [[files]] src missing: overlay/etc/motd":                                                         "files-src",
+		"sudo: a terminal is required to read the password":                                                  "needs-tty",
 		"!! did not observe a login prompt within 300s (full log: x)":                                        "boot-timeout",
 		"[mkarchiso] WARNING: The 'bios.syslinux.mbr' boot mode is deprecated. Use 'bios.syslinux' instead.": "deprecated-bootmode",
 	}

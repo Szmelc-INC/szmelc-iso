@@ -366,6 +366,9 @@ func ParseRepo(v string) (Repo, error) {
 	if !ok || name == "" || server == "" {
 		return Repo{}, fmt.Errorf("repo must look like name=https://server/$arch, got %q", v)
 	}
+	if !repoNameRe.MatchString(name) || strings.ContainsAny(server, " \t\r\n") {
+		return Repo{}, fmt.Errorf("repo name may use letters, digits, _ and -; the server no spaces (got %q)", v)
+	}
 	return Repo{name, server}, nil
 }
 

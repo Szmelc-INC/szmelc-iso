@@ -67,6 +67,14 @@ type textEditor struct {
 	ki    engine.KeyInfo
 	input textinput.Model
 	err   string
+	back  modal // reopened on close (e.g. the files list after editing a mode)
+}
+
+func (e *textEditor) done(m *Model) (bool, tea.Cmd) {
+	if e.back != nil {
+		m.modal = e.back
+	}
+	return true, nil
 }
 
 func newTextEditor(m *Model, ki engine.KeyInfo) *textEditor {
@@ -105,7 +113,7 @@ func (e *textEditor) width(m *Model) int { return 64 }
 func (e *textEditor) update(m *Model, k tea.KeyMsg) (bool, tea.Cmd) {
 	switch k.String() {
 	case "esc":
-		return true, nil
+		return e.done(m)
 	case "enter":
 		v := strings.TrimSpace(e.input.Value())
 		if v == "" {
@@ -114,15 +122,18 @@ func (e *textEditor) update(m *Model, k tea.KeyMsg) (bool, tea.Cmd) {
 				return false, nil
 			}
 			if _, ok := m.value(e.ki.Key); ok {
-				return m.apply("unset", e.ki.Key, "") == nil, nil
+				if err := m.apply("unset", e.ki.Key, ""); err != nil {
+					e.err = err.Error()
+					return false, nil
+				}
 			}
-			return true, nil
+			return e.done(m)
 		}
 		if err := m.apply("set", e.ki.Key, v); err != nil {
 			e.err = err.Error()
 			return false, nil
 		}
-		return true, nil
+		return e.done(m)
 	}
 	var c tea.Cmd
 	e.input, c = e.input.Update(k)
@@ -383,7 +394,7 @@ func (e *listEditor) itemID(m *Model) (string, bool) {
 
 func (e *listEditor) title() string { return e.ki.Title }
 func (e *listEditor) hints() string {
-	h := "enter add · ↑↓ select · ctrl+d remove selected · tab complete · esc close"
+	h := "enter add · ↑↓ select · ctrl+d remove · tab complete (ctrl+n/p pick) · esc close"
 	if e.kind == listFiles {
 		h = "enter add · ↑↓ select · ctrl+d remove · ctrl+e edit mode · tab complete · esc close"
 	}
@@ -460,6 +471,16 @@ func (e *listEditor) update(m *Model, k tea.KeyMsg) (bool, tea.Cmd) {
 			e.idx++
 		}
 		return false, nil
+	case "ctrl+n":
+		if e.suggIdx < len(e.sugg)-1 {
+			e.suggIdx++
+		}
+		return false, nil
+	case "ctrl+p":
+		if e.suggIdx > 0 {
+			e.suggIdx--
+		}
+		return false, nil
 	case "tab":
 		if len(e.sugg) > 0 {
 			v := e.input.Value()
@@ -488,7 +509,9 @@ func (e *listEditor) update(m *Model, k tea.KeyMsg) (bool, tea.Cmd) {
 			ki, _ := engine.Lookup("files[].mode")
 			ki.Key = fmt.Sprintf("files[%d].mode", e.idx)
 			ki.Title = "Mode of " + m.files()[e.idx].Src
-			m.openModal(newTextEditor(m, ki))
+			te := newTextEditor(m, ki)
+			te.back = e
+			m.openModal(te)
 		}
 		return false, nil
 	case "enter":

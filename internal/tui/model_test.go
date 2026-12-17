@@ -462,3 +462,47 @@ func newTailWith(lines ...string) *runner.Tail {
 	}
 	return t
 }
+
+func TestCancelEscalatesAndQuitAfterInterrupt(t *testing.T) {
+	m, _ := newProject(t)
+	m.job = &job{id: 1, title: "Build ISO", start: time.Now(), tail: newTailWith()}
+	m = send(m, key("q"))
+	if m.quitting {
+		t.Fatal("q quit while a job runs")
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlC})
+	c, ok := m.modal.(*confirmModal)
+	if !ok || !strings.Contains(c.body, "SIGINT") {
+		t.Fatalf("first ctrl+c should offer an interrupt, got %T", m.modal)
+	}
+	m = send(m, key("y"))
+	if !m.job.interrupted {
+		t.Fatal("interrupt not recorded")
+	}
+	m = send(m, tea.KeyMsg{Type: tea.KeyCtrlC})
+	if c, ok := m.modal.(*confirmModal); !ok || !strings.Contains(c.body, "SIGKILL") {
+		t.Fatalf("second ctrl+c should offer SIGKILL, got %T", m.modal)
+	}
+	m = send(m, key("n"), key("q"))
+	if !m.quitting {
+		t.Fatal("q should quit once the job was interrupted")
+	}
+}
+
+func TestModeEditReturnsToFilesList(t *testing.T) {
+	m, cfg := newProject(t)
+	m = gotoItem(t, m, "Overlay files")
+	m = send(m, key("enter"), tea.KeyMsg{Type: tea.KeyCtrlE})
+	if _, ok := m.modal.(*textEditor); !ok {
+		t.Fatalf("ctrl+e opened %T", m.modal)
+	}
+	m = send(m, key("ctrl+u"))
+	m = typeText(m, "0600")
+	m = send(m, key("enter"))
+	if _, ok := m.modal.(*listEditor); !ok {
+		t.Fatalf("after saving the mode we should be back in the files list, got %T", m.modal)
+	}
+	if got := cfgValue(t, cfg, "files[0].mode"); got != "0600" {
+		t.Fatalf("mode = %v", got)
+	}
+}

@@ -1,6 +1,7 @@
 # Maintainer: Szmelc-INC <https://github.com/sernik77>
 #
-# VCS package built from the repository. From a checkout:  makepkg -si
+# VCS package. Run from a checkout (makepkg -si) it builds that checkout's
+# committed HEAD; copied elsewhere (e.g. an AUR-style repo) it clones GitHub.
 pkgname=szmelc-iso-git
 _pkgname=szmelc-iso
 pkgver=r0.0000000
@@ -18,7 +19,11 @@ optdepends=(
 )
 provides=("$_pkgname")
 conflicts=("$_pkgname")
-source=("$_pkgname::git+$url.git")
+if [[ -e "$startdir/.git" ]]; then
+  source=("$_pkgname::git+file://$startdir")
+else
+  source=("$_pkgname::git+$url.git")
+fi
 sha256sums=('SKIP')
 
 pkgver() {

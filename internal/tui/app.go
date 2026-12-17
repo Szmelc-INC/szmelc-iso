@@ -60,9 +60,10 @@ type Model struct {
 	log     []logLine
 	logOff  int // lines scrolled up from the bottom (0 = follow)
 
-	job    *job
-	jobSeq int
-	spin   int
+	job     *job
+	jobSeq  int
+	spin    int
+	ticking bool
 
 	cmd      textinput.Model
 	sugg     []suggestion
@@ -226,6 +227,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tickMsg:
 		if m.job == nil {
+			m.ticking = false
 			return m, nil
 		}
 		m.spin++
@@ -263,6 +265,11 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
 	if key == "ctrl+c" {
 		if m.job != nil {
+			if m.job.interrupted {
+				m.openModal(newConfirm("Kill the job?", m.job.title+" did not stop after the interrupt. Kill it (SIGKILL to the whole process tree)?",
+					func(mm *Model) tea.Cmd { mm.cancelJob(true); return nil }))
+				return m, nil
+			}
 			m.openModal(newConfirm("Cancel the running job?", m.job.title+" is still running. Interrupt it (SIGINT to the whole process tree)?",
 				func(mm *Model) tea.Cmd { mm.cancelJob(false); return nil }))
 			return m, nil
@@ -283,9 +290,12 @@ func (m Model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "q":
-		if m.job != nil {
+		if m.job != nil && !m.job.interrupted {
 			m.setStatus(false, "a job is running — ctrl+c to cancel it first")
 			return m, nil
+		}
+		if m.job != nil {
+			m.cancelJob(true) // already interrupted once: do not leave it behind
 		}
 		m.quitting = true
 		return m, tea.Quit

@@ -27,6 +27,8 @@ type job struct {
 	start time.Time
 	tail  *runner.Tail
 
+	interrupted bool // SIGINT already sent; the next cancel is SIGKILL
+
 	mu      sync.Mutex
 	pending []string
 	done    bool
@@ -114,6 +116,10 @@ func (m *Model) startJob(title string, args ...string) tea.Cmd {
 	m.logOff = 0
 	m.logf('c', "$ szmelc-iso %s", strings.Join(args, " "))
 	m.setStatus(true, "started: %s", title)
+	if m.ticking {
+		return j.wait()
+	}
+	m.ticking = true
 	return tea.Batch(j.wait(), tick())
 }
 
@@ -157,9 +163,16 @@ func (m *Model) cancelJob(force bool) {
 	if m.job == nil {
 		return
 	}
+	force = force || m.job.interrupted
 	runner.Interrupt(m.job.cmd, force)
-	m.logf('w', "! interrupt sent to %s", m.job.title)
-	m.setStatus(false, "interrupting %s…", m.job.title)
+	m.job.interrupted = true
+	if force {
+		m.logf('w', "! SIGKILL sent to %s", m.job.title)
+		m.setStatus(false, "killed %s", m.job.title)
+		return
+	}
+	m.logf('w', "! interrupt sent to %s (ctrl+c again to kill it)", m.job.title)
+	m.setStatus(false, "interrupting %s… (ctrl+c again kills it)", m.job.title)
 }
 
 // runForeground suspends the TUI and runs the command attached to the

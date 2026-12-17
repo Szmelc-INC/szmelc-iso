@@ -139,10 +139,14 @@ func startErr(err error) error {
 	return err
 }
 
-// Detach puts c in its own process group so the TUI can cancel the whole
-// tree (make → bash → mkarchiso → pacstrap) with one signal.
+// Detach starts c in a new session: its own process group (so the TUI can
+// cancel the whole make → bash → mkarchiso → pacstrap tree with one signal)
+// and no controlling terminal. The latter matters: a background job that
+// tries to read the TTY (sudo asking for a password inside makepkg -s) would
+// otherwise be stopped by SIGTTIN and hang invisibly; without a TTY it fails
+// at once and the TUI offers "retry in the terminal".
 func Detach(c *exec.Cmd) {
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
 // Interrupt sends SIGINT to c's process group (SIGKILL if force).

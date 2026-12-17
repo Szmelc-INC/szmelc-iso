@@ -84,7 +84,7 @@ func New(p Palette) Styles {
 	s.BadgeRed = lipgloss.NewStyle().Foreground(p.White).Background(p.Danger).Padding(0, 1).Bold(true)
 	s.BadgeYellow = lipgloss.NewStyle().Foreground(p.Black).Background(p.Warn).Padding(0, 1)
 	s.BadgeOK = lipgloss.NewStyle().Foreground(p.Black).Background(p.OK).Padding(0, 1)
-	s.Prompt = lipgloss.NewStyle().Foreground(p.Highlight).Bold(true)
+	s.Prompt = lipgloss.NewStyle().Foreground(p.Black).Background(p.Highlight).Bold(true)
 	return s
 }
 
