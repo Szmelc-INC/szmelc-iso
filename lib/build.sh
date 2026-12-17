@@ -11,7 +11,7 @@ szmelc_build() {
   need go
 
   log "config: $CONFIG"
-  szc validate "$CONFIG" || die "validation failed (see red items above); fix or run 'make build STRICT=0' is not a thing — fix the config"
+  szc validate "$CONFIG" || die "validation failed — fix the red findings above (szmelc-iso validate; the TUI marks them in place)"
 
   build_profile
   build_local_packages

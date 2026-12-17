@@ -98,3 +98,18 @@ Design decisions worth knowing:
 - `customize_airootfs.sh` is archiso-deprecated (still runs on v89, warns).
 - `mkinitcpio` warns about missing `ipconfig`/`nbd-client`/`nfsmount` when the
   package list omits net-boot helpers — non-fatal, ISO still boots.
+
+## Phase 4 — szmelc-iso (CLI + installer-style TUI)
+
+- One binary, `szmelc-iso` (cobra CLI + Bubble Tea TUI + config engine);
+  toolkit (`/usr/share/szmelc-iso`) separated from projects; `init` templates;
+  comment-preserving edit API with verification and rollback; failure
+  diagnosis; doctor; embedded manual; PKGBUILD / flake / completions.
+- E2E: `init` → `build --test` from a fresh project outside the repo: ISO in
+  145 s, QEMU login in 39 s. The run found the `install_dir` dash bug.
+- TUI rewritten: archinstall-style menu with per-kind editors, preview/help
+  pane, command bar with completion that runs CLI command lines as streamed
+  jobs, recovery menu on failure, docs browser, new-project wizard. Verified
+  headless (model tests) and in a real terminal via tmux (`send-keys` +
+  `capture-pane`). `script` is unsuitable for that: it starts the user's
+  interactive shell, which swallows the keystrokes.

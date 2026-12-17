@@ -82,6 +82,14 @@ var rules = []rule{
 				"sysctl kernel.unprivileged_userns_clone   # must be 1 if present"},
 			Doc: "troubleshooting"}
 	}},
+	{"needs-tty", regexp.MustCompile(`(sudo: a terminal is required|sudo: a password is required|no tty present|sudo: no askpass program|/dev/tty: No such device or address)`), func(m []string) Diagnosis {
+		return Diagnosis{Title: "A step asked for your password",
+			Why: "Something (usually makepkg -s installing a local package's dependencies via sudo) needs a password, and background jobs have no terminal to ask on.",
+			Fixes: []string{"TUI: choose \"Retry in the terminal\" (or prefix the command with !: /!build)",
+				"install the package's makedepends on the host first, then rebuild",
+				"CLI: run szmelc-iso build in a terminal"},
+			Key: "pacman.local_packages", Doc: "local-packages"}
+	}},
 	{"disk-full", regexp.MustCompile(`No space left on device`), func(m []string) Diagnosis {
 		return Diagnosis{Title: "Disk full",
 			Why:   "An ISO build needs roughly 4–10 GB of scratch space in work/.",

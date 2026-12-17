@@ -66,6 +66,8 @@ func stripBangs(k string) string {
 	return strings.Join(parts, ".")
 }
 
+var repoNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 var modeRe = regexp.MustCompile(`^0?[0-7]{3,4}$`)
 
 func projectRoot(configPath string) string { return ProjectDir(configPath) }
@@ -190,6 +192,12 @@ func collectFindings(path string) ([]finding, []string, error) {
 		if server == "" {
 			add("red", key, "pacman.repos %q has no server", rn)
 			continue
+		}
+		if !repoNameRe.MatchString(rn) {
+			add("red", key, "pacman.repos name %q: use only letters, digits, _ and - (it becomes a [section] in pacman.conf)", rn)
+		}
+		if strings.ContainsAny(server, " \t\r\n") {
+			add("red", key, "pacman.repos %q server contains whitespace or a line break", rn)
 		}
 		if !strings.HasPrefix(server, "https://") && !strings.HasPrefix(server, "file://") {
 			add("yellow", key, "pacman.repos %q server is not HTTPS: %s", rn, server)

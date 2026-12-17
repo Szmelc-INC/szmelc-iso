@@ -29,7 +29,7 @@ BIN_DEP     :=
 else
 SZMELC_BIN  ?= $(ROOT)/build/szmelc-iso
 BIN_DEP     := $(SZMELC_BIN)
-GO_SRC      := $(shell find $(ROOT)/cmd $(ROOT)/internal $(ROOT)/docs -name '*.go' -o -name '*.md' 2>/dev/null) $(ROOT)/go.mod
+GO_SRC      := $(shell find $(ROOT)/cmd $(ROOT)/internal $(ROOT)/docs -type f 2>/dev/null) $(ROOT)/go.mod
 endif
 export SZMELC_BIN
 

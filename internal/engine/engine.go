@@ -606,7 +606,7 @@ func emitProfiledef(cfg map[string]any, srcFiles []string) error {
 	}
 	bm := make([]string, len(bootmodes))
 	for i, b := range bootmodes {
-		bm[i] = "'" + b + "'"
+		bm[i] = shellQuote(b)
 	}
 
 	var fp bytes.Buffer
@@ -627,7 +627,8 @@ func emitProfiledef(cfg map[string]any, srcFiles []string) error {
 		if dst == "" || mode == "" {
 			continue
 		}
-		fmt.Fprintf(&fp, "  [%q]=\"0:0:%s\"\n", dst, strings.TrimLeft(mode, "0"))
+		// Values are bash-quoted: mkarchiso sources this file.
+		fmt.Fprintf(&fp, "  [%s]=%s\n", shellQuote(dst), shellQuote("0:0:"+strings.TrimLeft(mode, "0")))
 	}
 
 	tmpl := `#!/usr/bin/env bash
@@ -637,15 +638,15 @@ func emitProfiledef(cfg map[string]any, srcFiles []string) error {
 %s#
 # Regenerate with:  make profile   (do not hand-edit)
 
-iso_name="%s"
-iso_label="%s"
-iso_publisher="%s <https://szmelc.com>"
-iso_application="%s live / rescue medium"
+iso_name=%s
+iso_label=%s
+iso_publisher=%s
+iso_application=%s
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%%s)}" +%%Y.%%m.%%d)"
-install_dir="%s"
+install_dir=%s
 buildmodes=('iso')
 bootmodes=(%s)
-arch="%s"
+arch=%s
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
 airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
@@ -655,7 +656,7 @@ file_permissions=(
 `
 	var srcComment bytes.Buffer
 	for _, f := range srcFiles {
-		fmt.Fprintf(&srcComment, "#   %s\n", f)
+		fmt.Fprintf(&srcComment, "#   %s\n", strings.ReplaceAll(f, "\n", " "))
 	}
 
 	// mkarchiso requires install_dir to match ^[a-z0-9]+$ (no dashes).
@@ -665,11 +666,11 @@ file_permissions=(
 	}
 	out := fmt.Sprintf(tmpl,
 		srcComment.String(),
-		id, label,
-		name, name,
-		installDir,
+		shellQuote(id), shellQuote(label),
+		shellQuote(name+" <https://szmelc.com>"), shellQuote(name+" live / rescue medium"),
+		shellQuote(installDir),
 		strings.Join(bm, " "),
-		arch,
+		shellQuote(arch),
 		fp.String(),
 	)
 	_, err := os.Stdout.WriteString(out)

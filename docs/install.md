@@ -9,7 +9,9 @@ git clone https://github.com/sernik77/szmelc-iso && cd szmelc-iso
 makepkg -si
 ```
 
-Installs `/usr/bin/szmelc-iso` (plus the short alias `sziso`), the toolkit in
+Run from a checkout, the PKGBUILD packages that checkout's committed `HEAD`
+(commit first; uncommitted edits are not included). Copied elsewhere, it
+clones GitHub. It installs `/usr/bin/szmelc-iso` (plus the short alias `sziso`), the toolkit in
 `/usr/share/szmelc-iso`, these docs in `/usr/share/doc/szmelc-iso`, and shell
 completions for bash, zsh and fish.
 

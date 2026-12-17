@@ -109,3 +109,11 @@ func cmdProject(args []string) error {
 	fmt.Println(ProjectDir(args[0]))
 	return nil
 }
+
+// LooksLikePath reports whether a hook value is a path to a script rather
+// than an inline body.
+func LooksLikePath(s string) bool { return looksLikePath(s) }
+
+// SyncNames returns every package and group in the host's pacman sync
+// databases (nil when unavailable). Cached for the process lifetime.
+func SyncNames() map[string]bool { return syncNames() }

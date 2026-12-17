@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -286,4 +288,51 @@ func TestDropPath(t *testing.T) {
 	if _, ok := m["os"].(map[string]any)["name"]; ok {
 		t.Error("os.name not dropped")
 	}
+}
+
+// mkarchiso sources profiledef.sh as bash: hostile values must come back
+// verbatim and must not execute.
+func TestProfiledefIsShellSafe(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "pwned")
+	name := `My "OS" $(touch ` + marker + `) ` + "`touch " + marker + "` 'q'"
+	cfg := filepath.Join(dir, "szmelc.toml")
+	body := "[os]\nname = " + QuoteTOML(name) + "\nlabel = \"X\"\narch = \"x86_64\"\n" +
+		"[[files]]\nsrc = \"a\"\ndst = " + QuoteTOML("/opt/$(touch "+marker+")") + "\nmode = \"0644\"\n"
+	os.WriteFile(cfg, []byte(body), 0o644)
+	cfgMap, files, err := resolveConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := captureStdout(t, func() { _ = emitProfiledef(cfgMap, files) })
+	pd := filepath.Join(dir, "profiledef.sh")
+	os.WriteFile(pd, []byte(out), 0o644)
+	got, err := exec.Command("bash", "-c", `declare -A file_permissions; source "$1"; printf '%s\n' "$iso_publisher"; for k in "${!file_permissions[@]}"; do printf '%s\n' "$k"; done`, "_", pd).CombinedOutput()
+	if err != nil {
+		t.Fatalf("sourcing failed: %v\n%s\n%s", err, got, out)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("a config value executed while sourcing profiledef.sh")
+	}
+	if !strings.Contains(string(got), name+" <https://szmelc.com>") {
+		t.Errorf("iso_publisher mangled: %s", got)
+	}
+	if !strings.Contains(string(got), "/opt/$(touch "+marker+")") {
+		t.Errorf("file_permissions key mangled: %s", got)
+	}
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, _ := os.Pipe()
+	old := os.Stdout
+	os.Stdout = w
+	fn()
+	w.Close()
+	os.Stdout = old
+	b, _ := io.ReadAll(r)
+	return string(b)
 }

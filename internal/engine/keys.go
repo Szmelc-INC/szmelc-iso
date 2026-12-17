@@ -6,6 +6,7 @@ package engine
 // editor to open, what help to show) and `szmelc-iso config keys` read.
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -126,4 +127,34 @@ func Keys() []KeyInfo {
 	out := append([]KeyInfo(nil), registry...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
+}
+
+var labelRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// CheckValue enforces the hard constraints of a scalar key — the ones that
+// would otherwise only show up as a red finding after the edit.
+func CheckValue(key, v string) error {
+	k := idxRe.ReplaceAllString(key, "[]")
+	switch k {
+	case "os.label":
+		if len(v) > 11 {
+			return fmt.Errorf("os.label %q is %d characters; ISO 9660 allows at most 11", v, len(v))
+		}
+		if !labelRe.MatchString(v) {
+			return fmt.Errorf("os.label %q: use only A-Z, 0-9, _ and -", v)
+		}
+	case "os.name":
+		if strings.TrimSpace(v) == "" {
+			return fmt.Errorf("os.name cannot be empty")
+		}
+	case "files[].mode":
+		if !modeRe.MatchString(v) {
+			return fmt.Errorf("mode %q is not octal (e.g. 0644, 0755)", v)
+		}
+	case "files[].dst":
+		if !strings.HasPrefix(v, "/") {
+			return fmt.Errorf("dst %q must be an absolute path on the ISO", v)
+		}
+	}
+	return nil
 }
