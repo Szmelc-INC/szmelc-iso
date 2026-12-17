@@ -3,7 +3,6 @@ package tui
 // Entry points used by the CLI.
 
 import (
-	"fmt"
 	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -25,22 +24,12 @@ func ListActions(share string) ([]string, error) {
 	return out, nil
 }
 
-// Run opens the TUI.
+// Run opens the TUI. With no config it starts on the welcome screen.
 func Run(env paths.Env, set *settings.Settings) error {
-	if env.Config == "" {
-		return fmt.Errorf("no config found — run `szmelc-iso init <dir>` first")
+	opts := []tea.ProgramOption{tea.WithAltScreen()}
+	if set == nil || set.MouseOn() {
+		opts = append(opts, tea.WithMouseCellMotion())
 	}
-	actions, err := parseActions(filepath.Join(env.Share, "Makefile"))
-	if err != nil {
-		return err
-	}
-	out, err := loadOutline(env.Bin, env.Config, env.Project)
-	if err != nil {
-		return err
-	}
-	m := newModel(env.Share, env.Config, env.Bin, out, actions)
-	m.project = env.Project
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
-	_, err = p.Run()
+	_, err := tea.NewProgram(New(env, set), opts...).Run()
 	return err
 }

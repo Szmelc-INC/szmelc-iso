@@ -18,6 +18,7 @@ import (
 	"github.com/sernik77/szmelc-iso/internal/paths"
 	"github.com/sernik77/szmelc-iso/internal/runner"
 	"github.com/sernik77/szmelc-iso/internal/settings"
+	"github.com/sernik77/szmelc-iso/internal/shellx"
 	"github.com/sernik77/szmelc-iso/internal/theme"
 )
 
@@ -268,37 +269,8 @@ func (a *app) expandAlias(root *cobra.Command, args []string) []string {
 	return append(out, args[i+1:]...)
 }
 
-// SplitArgs splits a command line on whitespace, honouring '…' and "…".
-func SplitArgs(s string) []string {
-	var out []string
-	var cur strings.Builder
-	var q rune
-	has := false
-	for _, r := range s {
-		switch {
-		case q != 0:
-			if r == q {
-				q = 0
-			} else {
-				cur.WriteRune(r)
-			}
-		case r == '\'' || r == '"':
-			q, has = r, true
-		case r == ' ' || r == '\t' || r == '\n':
-			if cur.Len() > 0 || has {
-				out = append(out, cur.String())
-				cur.Reset()
-				has = false
-			}
-		default:
-			cur.WriteRune(r)
-		}
-	}
-	if cur.Len() > 0 || has {
-		out = append(out, cur.String())
-	}
-	return out
-}
+// SplitArgs splits a command line on whitespace, honouring quotes.
+func SplitArgs(s string) []string { return shellx.SplitArgs(s) }
 
 func (a *app) rootCmd() *cobra.Command {
 	root := &cobra.Command{
@@ -363,20 +335,8 @@ func (a *app) openEditor(path string, line int) error {
 }
 
 // EditorLineArgs returns the arguments that open path at line for editor.
-// "+N file" works for nano, vi/vim/nvim, emacs, micro, kak, helix uses file:N.
 func EditorLineArgs(editor, path string, line int) []string {
-	if line <= 0 {
-		return []string{path}
-	}
-	base := editor[strings.LastIndexByte(editor, '/')+1:]
-	switch base {
-	case "hx", "helix", "code", "codium", "zed":
-		if base == "code" || base == "codium" {
-			return []string{"--goto", fmt.Sprintf("%s:%d", path, line)}
-		}
-		return []string{fmt.Sprintf("%s:%d", path, line)}
-	}
-	return []string{fmt.Sprintf("+%d", line), path}
+	return shellx.EditorLineArgs(editor, path, line)
 }
 
 var execCommand = exec.Command

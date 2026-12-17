@@ -703,6 +703,9 @@ func Edit(path, op, key, value string) (string, error) {
 func (t *tx) set(key string, info KeyInfo, value string) (string, any, error) {
 	var rendered string
 	var want any
+	if err := CheckValue(key, value); err != nil {
+		return "", nil, err
+	}
 	switch info.Kind {
 	case KindString, KindText:
 		if info.Kind == KindString && strings.Contains(value, "\n") {
