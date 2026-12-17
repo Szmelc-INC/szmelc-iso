@@ -1,0 +1,9 @@
+# szmelc-iso build scratch and outputs
+work/
+out/
+profile/
+.build-cache/
+*.iso
+pkgbuilds/*/pkg/
+pkgbuilds/*/src/
+pkgbuilds/*/*.pkg.tar.*

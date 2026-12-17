@@ -1,0 +1,52 @@
+package tui
+
+// GlamourStyle is the markdown theme for docs, in the house palette:
+// neutral greys, teal headings/links, silver body, no purple.
+const GlamourStyle = `{
+  "document": {"block_prefix": "\n", "block_suffix": "\n", "color": "#c0c0c0", "margin": 1},
+  "block_quote": {"indent": 1, "indent_token": "│ ", "color": "#8a8a8a"},
+  "paragraph": {},
+  "list": {"level_indent": 2},
+  "heading": {"block_suffix": "\n", "color": "#1f8a8a", "bold": true},
+  "h1": {"prefix": " ", "suffix": " ", "color": "#ffffff", "background_color": "#105c5c", "bold": true},
+  "h2": {"prefix": "▌ ", "color": "#1f8a8a"},
+  "h3": {"prefix": "▸ ", "color": "#1f8a8a"},
+  "h4": {"prefix": "  ", "color": "#c0c0c0"},
+  "h5": {"prefix": "  "},
+  "h6": {"prefix": "  ", "color": "#6b6b6b"},
+  "text": {},
+  "strikethrough": {"crossed_out": true},
+  "emph": {"italic": true},
+  "strong": {"bold": true, "color": "#e6e6e6"},
+  "hr": {"color": "#262626", "format": "\n────────────────────────────────────────\n"},
+  "item": {"block_prefix": "• "},
+  "enumeration": {"block_prefix": ". "},
+  "task": {"ticked": "[✓] ", "unticked": "[ ] "},
+  "link": {"color": "#1f8a8a", "underline": true},
+  "link_text": {"color": "#1f8a8a", "bold": true},
+  "image": {"color": "#1f8a8a", "underline": true},
+  "image_text": {"color": "#6b6b6b", "format": "Image: {{.text}} →"},
+  "code": {"prefix": " ", "suffix": " ", "color": "#7fd4c0", "background_color": "#1b1b1b"},
+  "code_block": {"color": "#c0c0c0", "margin": 2,
+    "chroma": {
+      "text": {"color": "#c0c0c0"},
+      "comment": {"color": "#6b6b6b"},
+      "keyword": {"color": "#1f8a8a"},
+      "name_builtin": {"color": "#5fb3b3"},
+      "literal_string": {"color": "#a3be8c"},
+      "literal_number": {"color": "#d08770"},
+      "operator": {"color": "#8a8a8a"},
+      "punctuation": {"color": "#8a8a8a"},
+      "name_tag": {"color": "#1f8a8a"},
+      "name_attribute": {"color": "#c9a227"},
+      "generic_deleted": {"color": "#b83a3a"},
+      "generic_inserted": {"color": "#3f9f6f"},
+      "background": {"background_color": "#131313"}
+    }},
+  "table": {"center_separator": "┼", "column_separator": "│", "row_separator": "─"},
+  "definition_list": {},
+  "definition_term": {},
+  "definition_description": {"block_prefix": "\n🠶 "},
+  "html_block": {},
+  "html_span": {}
+}`

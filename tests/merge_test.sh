@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Merge-semantics test for szmelc-config. Exercises the three rules from
+# Merge-semantics test for the config engine (szmelc-iso engine). Exercises the three rules from
 # DESIGN.md that the anchor config alone cannot: array append, the `key!`
 # replace marker, and scalar last-write-wins across config.d/ files.
 #
@@ -7,8 +7,9 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-B="$ROOT/bin/szmelc-config/szmelc-config"
-[[ -x "$B" ]] || { echo "build the engine first: make config-engine"; exit 2; }
+BIN="$ROOT/build/szmelc-iso"
+[[ -x "$BIN" ]] || { echo "build the binary first: make bin"; exit 2; }
+B="$BIN engine"
 export SZMELC_ROOT="$ROOT"
 
 TMP="$(mktemp -d)"

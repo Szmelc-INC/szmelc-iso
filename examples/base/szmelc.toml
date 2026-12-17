@@ -11,7 +11,7 @@ name      = "SzmelcOS"
 label     = "SZMELC"          # ISO volume label, <= 11 chars
 edition   = "base"
 arch      = "x86_64"
-bootmodes = ["bios.syslinux.mbr", "uefi-x64.systemd-boot.esp"]
+bootmodes = ["bios.syslinux", "uefi.systemd-boot"]
 
 [pacman]
 # NOTE (deviation from DESIGN.md's illustrative anchor, per its line 13):

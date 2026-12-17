@@ -76,7 +76,7 @@ _profile_files() {
   local n=0
   while IFS=$'\t' read -r src dst mode; do
     [[ -n "$src" ]] || continue
-    local from="$ROOT/overlay/$src"
+    local from="$PROJECT/overlay/$src"
     [[ -f "$from" ]] || die "[[files]] src missing: overlay/$src"
     local to="$PROFILE_DIR/airootfs/${dst#/}"
     mkdir -p "$(dirname "$to")"

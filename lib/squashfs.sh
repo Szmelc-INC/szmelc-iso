@@ -36,8 +36,8 @@ szmelc_fold_squashfs() {
   [[ -f "$img" ]] || die "not a file: $img"
   local tmp; tmp="$(mktemp -d)"
   unsquashfs -f -d "$tmp" "$img" ${sub:+"$sub"}
-  mkdir -p "$ROOT/overlay"
-  cp -a "$tmp/${sub}/." "$ROOT/overlay/"
+  mkdir -p "$PROJECT/overlay"
+  cp -a "$tmp/${sub}/." "$PROJECT/overlay/"
   rm -rf "$tmp"
   ok "folded $(basename "$img")${sub:+/$sub} into overlay/"
 }

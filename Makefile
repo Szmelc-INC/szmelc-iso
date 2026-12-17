@@ -1,21 +1,37 @@
 # SzmelcISO — archiso toolkit. `make` or `make help` lists targets.
 #
+# Prefer the `szmelc-iso` command (same targets, plus diagnostics and a TUI);
+# this Makefile is the build layer it drives.
+#
 # Config selection (in order of precedence):
 #   make CONFIG=path/to/szmelc.toml build
 #   make CONFIG=path/to/config.d/   build
 # Default: examples/base/szmelc.toml
 #
-# Other knobs: WORK= OUT= PROFILE_DIR= UEFI=1 QEMU_TIMEOUT=300
+# Other knobs: PROJECT= WORK= OUT= PROFILE_DIR= UEFI=1 QEMU_TIMEOUT=300
 
 SHELL       := /usr/bin/env bash
 ROOT        := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 export ROOT
 
 CONFIG      ?= $(ROOT)/examples/base/szmelc.toml
-export CONFIG
+PROJECT     ?=
+export CONFIG PROJECT
 
 LIB         := $(ROOT)/lib
-CFGBIN      := $(ROOT)/bin/szmelc-config/szmelc-config
+
+# The single binary (engine + CLI + TUI). In a dev checkout it is built on
+# demand; an installed toolkit (no go.mod) uses the one on PATH or the one the
+# caller passes in SZMELC_BIN.
+ifeq ($(wildcard $(ROOT)/go.mod),)
+SZMELC_BIN  ?= $(shell command -v szmelc-iso)
+BIN_DEP     :=
+else
+SZMELC_BIN  ?= $(ROOT)/build/szmelc-iso
+BIN_DEP     := $(SZMELC_BIN)
+GO_SRC      := $(shell find $(ROOT)/cmd $(ROOT)/internal $(ROOT)/docs -name '*.go' -o -name '*.md' 2>/dev/null) $(ROOT)/go.mod
+endif
+export SZMELC_BIN
 
 .DEFAULT_GOAL := help
 
@@ -29,77 +45,65 @@ help: ## Show this help
 	@echo "  active config: $(CONFIG)"
 
 ##@ Build
-$(CFGBIN): $(wildcard $(ROOT)/bin/szmelc-config/*.go) ## (internal) build the config engine
-	@cd $(ROOT)/bin/szmelc-config && GOFLAGS=-mod=mod go build -o szmelc-config .
+$(ROOT)/build/szmelc-iso: $(GO_SRC) ## (internal) build the szmelc-iso binary
+	@cd $(ROOT) && go build -trimpath -ldflags "-X main.version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev)" -o build/szmelc-iso ./cmd/szmelc-iso
 
-.PHONY: config-engine
-config-engine: $(CFGBIN) ## Build the szmelc-config Go binary
+.PHONY: bin
+bin: $(BIN_DEP) ## Build the szmelc-iso binary (engine + CLI + TUI)
 
 .PHONY: build
-build: $(CFGBIN) ## Build rootfs + ISO from the active config
+build: $(BIN_DEP) ## Build rootfs + ISO from the active config
 	@source $(LIB)/build.sh && szmelc_build all
 
 .PHONY: build-fs
-build-fs: $(CFGBIN) ## Build only the root filesystem artifact
+build-fs: $(BIN_DEP) ## Build only the root filesystem artifact
 	@source $(LIB)/build.sh && szmelc_build fs
 
 .PHONY: build-iso
-build-iso: $(CFGBIN) ## Build the ISO (assumes profile already assembled)
+build-iso: $(BIN_DEP) ## Build the ISO (assumes profile already assembled)
 	@source $(LIB)/build.sh && szmelc_build iso
 
 .PHONY: profile
-profile: $(CFGBIN) ## Assemble profile/ from the config without building
+profile: $(BIN_DEP) ## Assemble profile/ from the config without building
 	@source $(LIB)/profile.sh && build_profile
 
 .PHONY: test
-test: ## Boot the latest ISO in headless QEMU and check for a login prompt
+test: $(BIN_DEP) ## Boot the latest ISO in headless QEMU and check for a login prompt
 	@source $(LIB)/test.sh && szmelc_test
 
 ##@ Interactive
-TUIBIN := $(ROOT)/tui/szmelc-tui
-
-$(TUIBIN): $(wildcard $(ROOT)/tui/*.go) ## (internal) build the TUI binary
-	@cd $(ROOT)/tui && GOFLAGS=-mod=mod go build -o szmelc-tui .
-
 .PHONY: tui
-tui: $(CFGBIN) $(TUIBIN) ## Open the interactive config browser / action menu
-	@$(TUIBIN) --root "$(ROOT)" --config "$(CONFIG)"
-
-.PHONY: tui-build
-tui-build: $(TUIBIN) ## Build the szmelc-tui binary
-
-.PHONY: tui-test
-tui-test: $(CFGBIN) ## Run the TUI's headless render/navigation tests
-	@cd $(ROOT)/tui && go test ./...
+tui: $(BIN_DEP) ## Open the interactive TUI (menu, editors, jobs, docs)
+	@$(SZMELC_BIN) tui --share "$(ROOT)" --config "$(CONFIG)"
 
 ##@ Config
 .PHONY: validate
-validate: $(CFGBIN) ## Run the validation engine over the active config
-	@$(CFGBIN) validate "$(CONFIG)"
+validate: $(BIN_DEP) ## Run the validation engine over the active config
+	@$(SZMELC_BIN) engine validate "$(CONFIG)"
 
 .PHONY: config-merge
-config-merge: $(CFGBIN) ## Collapse a config.d/ dir into one TOML doc [OUTFILE=<file>]
-	@$(CFGBIN) merge "$(CONFIG)" $(if $(OUTFILE),-o "$(OUTFILE)",)
+config-merge: $(BIN_DEP) ## Collapse a config.d/ dir into one TOML doc [OUTFILE=<file>]
+	@$(SZMELC_BIN) engine merge "$(CONFIG)" $(if $(OUTFILE),-o "$(OUTFILE)",)
 
 .PHONY: config-split
-config-split: $(CFGBIN) ## Explode one TOML file into per-section files [OUTDIR=<dir>]
-	@$(CFGBIN) split "$(CONFIG)" "$(or $(OUTDIR),$(ROOT)/config.d)"
+config-split: $(BIN_DEP) ## Explode one TOML file into per-section files [OUTDIR=<dir>]
+	@$(SZMELC_BIN) engine split "$(CONFIG)" "$(or $(OUTDIR),$(dir $(CONFIG))config.d)"
 
 .PHONY: outline
-outline: $(CFGBIN) ## Print the TUI's row model (value, level, file:line) as JSON
-	@$(CFGBIN) outline "$(CONFIG)"
+outline: $(BIN_DEP) ## Print the TUI's row model (value, level, file:line) as JSON
+	@$(SZMELC_BIN) engine outline "$(CONFIG)"
 
 .PHONY: resolve
-resolve: $(CFGBIN) ## Print the merged config as JSON
-	@$(CFGBIN) resolve "$(CONFIG)"
+resolve: $(BIN_DEP) ## Print the merged config as JSON
+	@$(SZMELC_BIN) engine resolve "$(CONFIG)"
 
 .PHONY: check
-check: $(CFGBIN) $(TUIBIN) ## Run the whole test suite (config, actions, TUI)
+check: $(BIN_DEP) ## Run the whole test suite (Go, engine, actions)
+	@cd $(ROOT) && go vet ./... && go test ./...
+	@echo
 	@bash $(ROOT)/tests/merge_test.sh
 	@echo
 	@bash $(ROOT)/tests/actions_test.sh
-	@echo
-	@cd $(ROOT)/tui && go test ./...
 
 ##@ squashfs
 .PHONY: squash
@@ -116,13 +120,21 @@ fold: ## Unpack SFS=<img> [SUB=<path>] into overlay/
 
 ##@ Housekeeping
 .PHONY: info
-info: $(CFGBIN) ## Consolidated report: config, paths, sizes, last ISO
+info: $(BIN_DEP) ## Consolidated report: config, paths, sizes, last ISO
 	@source $(LIB)/info.sh && szmelc_info
 
 .PHONY: clean
-clean: ## Remove work/ (build scratch) and profile/
-	@source $(LIB)/common.sh && rmrf "$(ROOT)/work" "$(ROOT)/profile" && echo ":: cleaned work/ and profile/"
+clean: $(BIN_DEP) ## Remove work/ (build scratch) and profile/
+	@source $(LIB)/common.sh && szmelc_clean
 
 .PHONY: distclean
-distclean: ## clean + remove out/ and build caches
-	@source $(LIB)/common.sh && rmrf "$(ROOT)/work" "$(ROOT)/profile" "$(ROOT)/out" "$(ROOT)/.build-cache" "$(CFGBIN)" && echo ":: cleaned work/ out/ profile/ caches"
+distclean: $(BIN_DEP) ## clean + remove out/ and build caches
+	@source $(LIB)/common.sh && szmelc_clean dist
+
+##@ Packaging
+PREFIX  ?= /usr
+DESTDIR ?=
+
+.PHONY: install
+install: $(BIN_DEP) ## Install binary, toolkit, docs, completions [DESTDIR= PREFIX=/usr]
+	@bash $(ROOT)/scripts/install.sh "$(DESTDIR)" "$(PREFIX)" "$(SZMELC_BIN)"

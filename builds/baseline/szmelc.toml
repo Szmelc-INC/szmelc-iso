@@ -11,7 +11,7 @@ name      = "BaselineOS"
 label     = "BASELINE"
 edition   = "min"
 arch      = "x86_64"
-bootmodes = ["bios.syslinux.mbr", "uefi-x64.systemd-boot.esp"]
+bootmodes = ["bios.syslinux", "uefi.systemd-boot"]
 
 [pacman]
 packages = [
