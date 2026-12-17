@@ -30,7 +30,7 @@ type rule struct {
 }
 
 // summaries are generic wrap-up lines; the specific error is on another line.
-var summaries = regexp.MustCompile(`errors were encountered while validating|^make: \*\*\*`)
+var summaries = regexp.MustCompile(`errors were encountered while validating|^make: \*\*\*|==> ERROR: (file|binary) not found: `)
 
 // toolPkg maps a missing tool to the Arch package that provides it.
 var toolPkg = map[string]string{

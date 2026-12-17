@@ -7,14 +7,14 @@ import (
 
 func TestKnownFailures(t *testing.T) {
 	cases := map[string]string{
-		"error: target not found: htopp":                                    "pkg-not-found",
-		":: pipewire-jack and jack2 are in conflict. Remove jack2? [y/N]":   "pkg-conflict",
-		"error: failed to synchronize all databases (unexpected error)":     "db-sync",
-		"unshare: write failed /proc/self/uid_map: Operation not permitted": "userns",
-		"cp: error writing 'x': No space left on device":                    "disk-full",
-		"!! missing required tool: mkarchiso":                               "missing-tool",
-		"!! [[files]] src missing: overlay/etc/motd":                        "files-src",
-		"!! did not observe a login prompt within 300s (full log: x)":       "boot-timeout",
+		"error: target not found: htopp":                                                                     "pkg-not-found",
+		":: pipewire-jack and jack2 are in conflict. Remove jack2? [y/N]":                                    "pkg-conflict",
+		"error: failed to synchronize all databases (unexpected error)":                                      "db-sync",
+		"unshare: write failed /proc/self/uid_map: Operation not permitted":                                  "userns",
+		"cp: error writing 'x': No space left on device":                                                     "disk-full",
+		"!! missing required tool: mkarchiso":                                                                "missing-tool",
+		"!! [[files]] src missing: overlay/etc/motd":                                                         "files-src",
+		"!! did not observe a login prompt within 300s (full log: x)":                                        "boot-timeout",
 		"[mkarchiso] WARNING: The 'bios.syslinux.mbr' boot mode is deprecated. Use 'bios.syslinux' instead.": "deprecated-bootmode",
 	}
 	for line, id := range cases {
@@ -50,5 +50,12 @@ func TestSpecificMkarchisoErrorBeatsSummary(t *testing.T) {
 	})
 	if len(ds) != 1 || !strings.Contains(ds[0].Title, "install_dir") {
 		t.Fatalf("%+v", ds)
+	}
+}
+
+func TestMkinitcpioNoiseIsIgnored(t *testing.T) {
+	ds := Scan([]string{"==> ERROR: file not found: /usr/lib/initcpio/ipconfig", "==> ERROR: binary not found: nbd-client"})
+	if len(ds) != 0 {
+		t.Fatalf("mkinitcpio warnings misread as failures: %+v", ds)
 	}
 }
