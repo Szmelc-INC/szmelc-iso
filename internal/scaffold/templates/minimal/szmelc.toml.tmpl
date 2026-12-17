@@ -1,0 +1,16 @@
+# {{.Name}} — minimal szmelc-iso config.
+# Reference: `szmelc-iso docs config` · keys: `szmelc-iso config keys`
+#
+# Merge rules (when split into config.d/*.toml, merged in lexical order):
+#   scalars -> last write wins · tables -> deep-merged
+#   arrays  -> appended, UNLESS the key ends in "!" (then replaced)
+
+[os]
+name      = "{{.Name}}"
+label     = "{{.Label}}"        # ISO volume label, <= 11 chars
+edition   = "{{.Edition}}"
+arch      = "x86_64"
+bootmodes = ["bios.syslinux", "uefi.systemd-boot"]
+
+[pacman]
+packages = ["base", "linux", "linux-firmware"]

@@ -3,21 +3,22 @@
 set -euo pipefail
 
 # --- paths -----------------------------------------------------------------
-# ROOT is the toolkit checkout. Everything else is relative to it so the
-# scripts work no matter where they are invoked from.
+# ROOT    = the toolkit (this lib/ + Makefile). Read-only once installed.
+# PROJECT = the user's tree around the config: overlay/, pkgbuilds/, hooks/,
+#           and the build outputs work/, out/, profile/, .build-cache/.
+# szmelc-iso exports both; standalone `make` derives PROJECT from the config.
 ROOT="${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 export ROOT
 
 CONFIG="${CONFIG:-$ROOT/examples/base/szmelc.toml}"   # file or config.d/ dir
-PROFILE_DIR="${PROFILE_DIR:-$ROOT/profile}"
-WORK="${WORK:-$ROOT/work}"
-OUT="${OUT:-$ROOT/out}"
-BUILD_CACHE="${BUILD_CACHE:-$ROOT/.build-cache}"
-LOCALREPO="$BUILD_CACHE/localrepo"
-ARCHISO_BASE="${ARCHISO_BASE:-/usr/share/archiso/configs/releng}"
-SZMELC_CONFIG_BIN="${SZMELC_CONFIG_BIN:-$ROOT/bin/szmelc-config/szmelc-config}"
 
-export CONFIG PROFILE_DIR WORK OUT BUILD_CACHE LOCALREPO ARCHISO_BASE SZMELC_CONFIG_BIN
+# The one binary: engine (`szmelc-iso config …`), CLI and TUI. Prefer the
+# caller's, then a dev build in the checkout, then PATH.
+if [[ -z "${SZMELC_BIN:-}" ]]; then
+  if [[ -x "$ROOT/build/szmelc-iso" ]]; then SZMELC_BIN="$ROOT/build/szmelc-iso"
+  else SZMELC_BIN="$(command -v szmelc-iso || echo "$ROOT/build/szmelc-iso")"; fi
+fi
+export CONFIG SZMELC_BIN
 
 # --- logging -------------------------------------------------------------
 _c() { [[ -t 2 && -z "${NO_COLOR:-}" ]] && printf '\033[%sm' "$1" >&2 || true; }
@@ -40,14 +41,38 @@ rmrf() {
   done
 }
 
-# szc: call the config engine, building it on first use.
+# szc: call the config engine, building it on first use in a dev checkout.
 szc() {
-  if [[ ! -x "$SZMELC_CONFIG_BIN" ]]; then
-    log "building szmelc-config"
-    ( cd "$ROOT/bin/szmelc-config" && GOFLAGS=-mod=mod go build -o szmelc-config . ) \
-      || die "could not build szmelc-config"
+  if [[ ! -x "$SZMELC_BIN" ]]; then
+    [[ -f "$ROOT/go.mod" ]] || die "szmelc-iso binary not found (looked for $SZMELC_BIN); is the package installed?"
+    log "building szmelc-iso"
+    ( cd "$ROOT" && go build -o build/szmelc-iso ./cmd/szmelc-iso ) \
+      || die "could not build szmelc-iso (is Go installed?)"
   fi
-  SZMELC_ROOT="$ROOT" "$SZMELC_CONFIG_BIN" "$@"
+  SZMELC_PROJECT="$PROJECT" "$SZMELC_BIN" engine "$@"
+}
+
+PROJECT="${PROJECT:-}"
+if [[ -z "$PROJECT" ]]; then
+  PROJECT="$(szc project "$CONFIG")" || die "cannot determine the project dir for $CONFIG"
+fi
+PROFILE_DIR="${PROFILE_DIR:-$PROJECT/profile}"
+WORK="${WORK:-$PROJECT/work}"
+OUT="${OUT:-$PROJECT/out}"
+BUILD_CACHE="${BUILD_CACHE:-$PROJECT/.build-cache}"
+LOCALREPO="$BUILD_CACHE/localrepo"
+ARCHISO_BASE="${ARCHISO_BASE:-/usr/share/archiso/configs/releng}"
+export PROJECT PROFILE_DIR WORK OUT BUILD_CACHE LOCALREPO ARCHISO_BASE
+
+# szmelc_clean [dist]: remove build scratch (and outputs, for dist).
+szmelc_clean() {
+  if [[ "${1:-}" == dist ]]; then
+    rmrf "$WORK" "$PROFILE_DIR" "$OUT" "$BUILD_CACHE"
+    ok "removed work/ profile/ out/ .build-cache/ under $PROJECT"
+  else
+    rmrf "$WORK" "$PROFILE_DIR"
+    ok "removed work/ and profile/ under $PROJECT"
+  fi
 }
 
 # resolved_sources: newline list of the actual TOML files behind $CONFIG.

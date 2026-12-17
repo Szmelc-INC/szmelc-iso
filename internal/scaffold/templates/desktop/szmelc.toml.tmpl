@@ -1,0 +1,26 @@
+# {{.Name}} — desktop live ISO (Xfce + LightDM, autologin-free).
+# Reference: `szmelc-iso docs config` · keys: `szmelc-iso config keys`
+
+[os]
+name      = "{{.Name}}"
+label     = "{{.Label}}"        # ISO volume label, <= 11 chars
+edition   = "{{.Edition}}"
+arch      = "x86_64"
+bootmodes = ["bios.syslinux", "uefi.systemd-boot"]
+
+[pacman]
+packages = [
+  "base", "linux", "linux-firmware", "sudo", "nano", "git",
+  "networkmanager", "network-manager-applet",
+  "xorg-server", "xfce4", "xfce4-goodies", "lightdm", "lightdm-gtk-greeter",
+  "pipewire", "pipewire-pulse", "wireplumber", "firefox",
+  "noto-fonts", "ttf-dejavu",
+]
+
+[[files]]
+src  = "etc/skel/.bashrc"
+dst  = "/etc/skel/.bashrc"
+mode = "0644"
+
+[hooks]
+customize_airootfs = "hooks/customize.sh"

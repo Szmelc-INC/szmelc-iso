@@ -1,0 +1,17 @@
+# Local package: listed in pacman.local_packages, built with makepkg into a
+# local repo during `szmelc-iso build`, installed like any other package.
+pkgname={{.Slug}}-welcome
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="{{.Name}} welcome message"
+arch=('any')
+license=('MIT')
+
+package() {
+  install -d "$pkgdir/usr/bin"
+  cat > "$pkgdir/usr/bin/{{.Slug}}-welcome" <<'EOF'
+#!/usr/bin/env bash
+echo "Welcome to {{.Name}}. This command came from pkgbuilds/{{.Slug}}-welcome/."
+EOF
+  chmod 0755 "$pkgdir/usr/bin/{{.Slug}}-welcome"
+}

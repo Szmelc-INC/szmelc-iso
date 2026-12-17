@@ -20,7 +20,7 @@ build_local_packages() {
   local name pbdir
   while read -r name; do
     [[ -n "$name" ]] || continue
-    pbdir="$ROOT/pkgbuilds/$name"
+    pbdir="$PROJECT/pkgbuilds/$name"
     [[ -f "$pbdir/PKGBUILD" ]] || die "local package '$name' has no pkgbuilds/$name/PKGBUILD"
 
     log "building local package: $name"

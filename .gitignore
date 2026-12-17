@@ -6,11 +6,20 @@ profile/
 *.iso
 
 # built binaries
-bin/szmelc-config/szmelc-config
-tui/szmelc-tui
+
+
 
 # makepkg build artifacts
 pkgbuilds/*/pkg/
 pkgbuilds/*/src/
 pkgbuilds/*/*.pkg.tar.*
 pkgbuilds/*/*.log
+
+# dev build output
+build/
+
+# makepkg (root PKGBUILD)
+/pkg/
+/src/
+/szmelc-iso/
+*.pkg.tar.*
