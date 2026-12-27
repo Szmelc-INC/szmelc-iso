@@ -23,3 +23,8 @@ build/
 /src/
 /szmelc-iso/
 *.pkg.tar.*
+
+# makepkg build outputs
+packaging/arch/pkg/
+packaging/arch/src/
+packaging/arch/makepkg/

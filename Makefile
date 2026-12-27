@@ -105,6 +105,12 @@ check: $(BIN_DEP) ## Run the whole test suite (Go, engine, actions)
 	@echo
 	@bash $(ROOT)/tests/actions_test.sh
 
+.PHONY: szmelcinstall
+szmelcinstall: $(ROOT)/build/szmelc-iso ## Generate a validated szmelc.toml from wizard answers [ANSWERS=<file>]
+	@tmp="$$(mktemp)"; trap 'rm -f "$$tmp"' EXIT; \
+	  install/genconfig.sh --output "$$tmp" "$(or $(ANSWERS),$(ROOT)/install/answers.example.txt)" \
+	  && $(SZMELC_BIN) validate -c "$$tmp"
+
 ##@ squashfs
 .PHONY: squash
 squash: ## mksquashfs SRC=<dir> [SFS=<out>]

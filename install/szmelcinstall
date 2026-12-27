@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# szmelcinstall — text-mode step wizard for installing SzmelcOS.
+#
+# Runs on the live medium (shipped via the [[files]] overlay mapping) or from
+# a host against an attached target disk. Every step is a frozen function (see
+# install/DESIGN.md). --dry-run prints the exact commands without executing.
+#
+# Usage:
+#   szmelcinstall [--dry-run|-n] [--yes] [--answers FILE] [--steps a,b,c]
+#                 [--write-answers FILE] [-h|--help]
+set -euo pipefail
+
+SOURCE="$(readlink -f "${BASH_SOURCE[0]}")"
+INSTALL_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+source "$INSTALL_DIR/szmelcinstall-lib.sh"
+
+VERSION="0.1.0"
+DRY_RUN=0
+SKIP_CONFIRM=0
+ANSWERS_FILE=""
+WRITE_ANSWERS=""
+STEPS=""
+
+usage() {
+  cat <<EOF
+szmelcinstall $VERSION — SzmelcOS text-mode installer
+
+Usage: szmelcinstall [options]
+
+Options:
+  -n, --dry-run          print exact commands, do not execute
+      --yes              skip confirmation prompts (scripting/tests)
+      --answers FILE      load answers from FILE (see DESIGN.md for format)
+      --steps a,b,c      run only these steps (default: all)
+      --write-answers FILE  after the run, write resulting answers to FILE
+  -h, --help             this help
+
+Steps: mirror, disk, format, mount, base, bootloader, user, packages,
+       first_boot
+EOF
+}
+
+parse_args() {
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -n|--dry-run) DRY_RUN=1 ;;
+      --yes) SKIP_CONFIRM=1 ;;
+      --answers) if [[ $# -lt 2 ]]; then die "--answers needs a file"; fi; ANSWERS_FILE="$2"; shift ;;
+      --steps)  if [[ $# -lt 2 ]]; then die "--steps needs a list"; fi; STEPS="$2"; shift ;;
+      --write-answers) if [[ $# -lt 2 ]]; then die "--write-answers needs a file"; fi; WRITE_ANSWERS="$2"; shift ;;
+      -h|--help) usage; exit 0 ;;
+      *) die "unknown option: $1 (try --help)" ;;
+    esac
+    shift
+  done
+}
+
+confirm_or() { # confirm_or <prompt> — confirm unless --yes
+  if [[ "$SKIP_CONFIRM" == "1" ]]; then return 0; fi
+  confirm "$1"
+}
+
+# wizard_main — the only place that sequences steps. Kept in the wizard file
+# (not the library) because the library ships to the ISO too.
+wizard_main() {
+  log "szmelcinstall $VERSION"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    log "DRY-RUN mode — commands will be printed, not executed"
+  fi
+
+  load_answers "$ANSWERS_FILE"
+
+  local all="mirror,disk,format,mount,base,bootloader,user,packages,first_boot"
+  local steps="${STEPS:-$all}"
+  local step
+  IFS=',' read -ra _steps <<<"$steps"
+  for step in "${_steps[@]}"; do
+    step="${step#"${step%%[![:space:]]*}"}"; step="${step%"${step##*[![:space:]]}"}"
+    case "$step" in
+      mirror)       step_mirror ;;
+      disk)         step_disk ;;
+      format)       step_format ;;
+      mount)        step_mount ;;
+      base)         step_base ;;
+      bootloader)   step_bootloader ;;
+      user)         step_user ;;
+      packages)     step_packages ;;
+      first_boot)   step_first_boot ;;
+      "") ;;
+      *) die "unknown step: $step (valid: $all)" ;;
+    esac
+  done
+
+  summary
+  if [[ -n "$WRITE_ANSWERS" ]]; then
+    write_answers "$WRITE_ANSWERS"
+    ok "answers written to $WRITE_ANSWERS"
+  fi
+  ok "szmelcinstall finished"
+}
+
+# --- steps ----------------------------------------------------------------
+# Each step is independent: it reads only the ANS_* vars it documents and
+# writes only its own "R" results. See install/DESIGN.md for the contract.
+
+step_mirror() { # mirror select. R: ANS_MIRROR_SERVER ("" = keep live list)
+  local server
+  server="$(ans_get mirror.server)"
+  if [[ -z "$server" ]]; then
+    if confirm_or "Select a mirror server? (no = keep live medium's list)"; then
+      ask server "Mirror server URL (e.g. https://mirror.example.org/archlinux/\$arch)" ""
+      ans_set mirror.server "$server"
+    fi
+  fi
+  server="$(ans_get mirror.server)"
+  if [[ -n "$server" ]]; then
+    # verified at install time: mirror must resolve and serve the core db
+    if ! run_phase mirror curl -fsSI --max-time 10 "${server/archlinux/\$arch}/core/os/x86_64/core.db" >/dev/null; then
+      warn "mirror probe failed for $server (continuing with live list)"
+    fi
+  fi
+}
+
+step_disk() { # disk select + wipe + parted partition.
+  #  R: ANS_DISK_DEVICE ANS_PART_EFI ANS_PART_ROOT ANS_PART_SWAP
+  local dev
+  dev="$(ans_get disk.device)"
+  if [[ -z "$dev" ]]; then
+    log "available block devices:"
+    lsblk -dpno NAME,SIZE,MODEL || true
+    ask dev "Target disk device (e.g. /dev/sda)" ""
+    ans_set disk.device "$dev"
+  fi
+  dev="$(ans_get disk.device)"
+  if [[ -z "$dev" ]]; then die "no target disk chosen"; fi
+  if [[ "$DRY_RUN" != "1" && ! -b "$dev" ]]; then die "not a block device: $dev"; fi
+  if ! confirm_or "Wipe and repartition $dev? ALL DATA ON IT WILL BE LOST"; then
+    die "aborted by user"
+  fi
+
+  local swap efi
+  swap="$(ans_get disk.swap)"; efi="$(ans_get disk.efi)"
+  run_phase disk parted -s "$dev" mklabel gpt || die "parted mklabel failed"
+
+  local n=1
+  if [[ "$efi" == "yes" ]]; then
+    # 1: ESP (512 MiB)  2: root  3: swap (if any)
+    run_phase disk parted -s "$dev" unit MiB mkpart primary fat32 1MiB 513MiB
+    run_phase disk parted -s "$dev" set 1 esp on
+    n=2
+  fi
+  if [[ -n "$swap" && "$swap" != "0" ]]; then
+    run_phase disk parted -s "$dev" unit MiB mkpart primary "$(ans_get fs.root)" "${n}MiB" 80%
+    run_phase disk parted -s "$dev" unit MiB mkpart primary linux-swap 80% 100%
+    ans_set disk.part_swap "$(part_name "$dev" $((n+1)))"
+  else
+    run_phase disk parted -s "$dev" unit MiB mkpart primary "$(ans_get fs.root)" "${n}MiB" 100%
+    ans_set disk.part_swap ""
+  fi
+  ans_set disk.part_root "$(part_name "$dev" "$n")"
+  if [[ "$efi" == "yes" ]]; then
+    ans_set disk.part_efi "$(part_name "$dev" 1)"
+  else
+    ans_set disk.part_efi ""
+  fi
+  run_phase disk partprobe "$dev"
+  sleep 1
+}
+
+step_format() { # mkfs on the partitions decided by step_disk.
+  local root efi swap
+  root="$(ans_get disk.part_root)"; efi="$(ans_get disk.part_efi)"; swap="$(ans_get disk.part_swap)"
+  if [[ -z "$root" ]]; then die "step_format: no root partition (run step_disk first)"; fi
+  local fstype; fstype="$(ans_get fs.root)"
+
+  run_phase format mkfs -t "$fstype" -F "$root" || die "mkfs failed on $root"
+  if [[ -n "$efi" ]]; then
+    run_phase format mkfs.fat -F 32 -n SZMELC "$efi" || die "mkfs.fat failed on $efi"
+  fi
+  if [[ -n "$swap" ]]; then
+    run_phase format mkswap "$swap" || warn "mkswap failed on $swap"
+  fi
+}
+
+step_mount() { # mount root + boot/esp + swap under ANS_MOUNT_ROOT (/mnt).
+  local mnt root efi swap
+  mnt="$(ans_get mount.root)"
+  if [[ -z "$mnt" ]]; then mnt=/mnt; fi
+  root="$(ans_get disk.part_root)"; efi="$(ans_get disk.part_efi)"; swap="$(ans_get disk.part_swap)"
+
+  run_phase mount mkdir -p "$mnt"
+  run_phase mount mount "$root" "$mnt" || die "failed to mount $root on $mnt"
+  if [[ -n "$efi" ]]; then
+    run_phase mount mkdir -p "$mnt/boot"
+    run_phase mount mount "$efi" "$mnt/boot"
+  fi
+  if [[ -n "$swap" ]]; then
+    run_phase mount swapon "$swap" || warn "swapon failed on $swap"
+  fi
+}
+
+step_base() { # pacstrap -K $ANS_MOUNT_ROOT <base packages>.
+  local mnt; mnt="$(ans_get mount.root)"
+  if [[ -z "$mnt" ]]; then mnt=/mnt; fi
+  need_tool pacstrap
+  local pkgs=("base" "linux" "linux-firmware")
+  local p
+  while IFS= read -r p; do
+    # dedupe: answers may already list the base trio
+    if ! grep -qFx -- "$p" < <(printf '%s\n' "${pkgs[@]}"); then
+      pkgs+=("$p")
+    fi
+  done < <(answers_array pacman.packages)
+
+  if [[ -n "$(ans_get mirror.server)" ]]; then
+    # point pacman at the chosen mirror (live medium's mirrorlist is replaced)
+    local mirror; mirror="$(ans_get mirror.server)"
+    run_phase base sed -i "s|^Server = .*|Server = ${mirror//&/\\&}|" /etc/pacman.d/mirrorlist
+  fi
+
+  run_phase base pacstrap -K "$mnt" "${pkgs[@]}"
+}
+
+step_bootloader() { # systemd-boot (bootctl) or syslinux, per ANS_BOOTLOADER.
+  local mnt; mnt="$(ans_get mount.root)"
+  if [[ -z "$mnt" ]]; then mnt=/mnt; fi
+  local loader; loader="$(ans_get bootloader)"
+
+  case "$loader" in
+    systemd-boot)
+      need_tool bootctl
+      run_phase bootloader arch-chroot "$mnt" bootctl install || die "bootctl install failed"
+      # minimal loader entry for the installed system
+      write_file "$mnt/boot/loader/entries/arch.conf" \
+        "title   SzmelcOS" \
+        "linux   /vmlinuz-linux" \
+        "initrd  /initramfs-linux.img" \
+        "options root=PARTUUID= rw"
+      ;;
+    syslinux)
+      need_tool syslinux-install_update
+      run_phase bootloader arch-chroot "$mnt" syslinux-install_update -i -a -m || die "syslinux install failed"
+      ;;
+    *) die "unknown bootloader: $loader (systemd-boot|syslinux)" ;;
+  esac
+}
+
+step_user() { # useradd + chpasswd + sudo wheel, per ANS_USER_*.
+  local mnt; mnt="$(ans_get mount.root)"
+  if [[ -z "$mnt" ]]; then mnt=/mnt; fi
+  local name; name="$(ans_get user.name)"
+  if [[ -z "$name" ]]; then
+    warn "user.name not set — skipping user creation"
+    return 0
+  fi
+  local shell; shell="$(ans_get user.shell)"
+
+  run_phase user arch-chroot "$mnt" useradd -m -s "$shell" "$name" || die "useradd failed"
+  if [[ -n "$(ans_get user.password)" ]]; then
+    local pw; pw="$(ans_get user.password)"
+    run_phase user arch-chroot "$mnt" bash -c "echo '$name:$pw' | chpasswd" || die "chpasswd failed"
+  else
+    warn "no password set for $name — user will be locked (use passwd after reboot)"
+  fi
+  if [[ "$(ans_get user.sudo)" == "yes" ]]; then
+    run_phase user arch-chroot "$mnt" bash -c "echo '$name ALL=(ALL:ALL) ALL' > /etc/sudoers.d/$name" || warn "failed to add sudoers entry"
+    run_phase user chmod 440 "$mnt/etc/sudoers.d/$name"
+  fi
+}
+
+step_packages() { # arch-chroot pacman -S --noconfirm $ANS_EXTRA_PACKAGES.
+  local mnt; mnt="$(ans_get mount.root)"
+  if [[ -z "$mnt" ]]; then mnt=/mnt; fi
+  local extra=()
+  local p
+  while IFS= read -r p; do extra+=("$p"); done < <(answers_array extra.packages)
+  if [[ ${#extra[@]} -eq 0 ]]; then
+    log "no extra packages"
+    return 0
+  fi
+  run_phase packages arch-chroot "$mnt" pacman -S --noconfirm "${extra[@]}"
+}
+
+step_first_boot() { # hostname, timezone, enable services, first-boot oneshot.
+  local mnt; mnt="$(ans_get mount.root)"
+  if [[ -z "$mnt" ]]; then mnt=/mnt; fi
+  local hn; hn="$(ans_get first_boot.hostname)"
+  local tz; tz="$(ans_get first_boot.timezone)"
+
+  run_phase first_boot bash -c "echo '$hn' > $mnt/etc/hostname"
+  run_phase first_boot ln -sf "/usr/share/zoneinfo/$tz" "$mnt/etc/localtime"
+  if [[ "$(ans_get first_boot.enable_networkmanager)" == "yes" ]]; then
+    run_phase first_boot arch-chroot "$mnt" systemctl enable NetworkManager
+  fi
+}
+
+# --- summary / answers write-out -------------------------------------------
+summary() {
+  log "install summary:"
+  printf '  disk:      %s\n' "$(ans_get disk.device)"
+  printf '  root:      %s (%s)\n' "$(ans_get disk.part_root)" "$(ans_get fs.root)"
+  printf '  efi:       %s\n' "$(ans_get disk.part_efi)"
+  printf '  swap:      %s\n' "$(ans_get disk.part_swap)"
+  printf '  bootloader: %s\n' "$(ans_get bootloader)"
+  printf '  user:      %s\n' "$(ans_get user.name)"
+  printf '  hostname:  %s\n' "$(ans_get first_boot.hostname)"
+}
+
+write_answers() { # write_answers <file> — emit the flat answers format
+  local file="$1"
+  {
+    echo "# generated by szmelcinstall $(date -Is)"
+    local key k
+    for key in "${ANS_KEYS[@]}"; do
+      k="ANS_${key//[^A-Za-z0-9_]/_}"
+      printf '%s = %s\n' "$key" "${!k}"
+    done
+  } > "$file"
+}
+
+parse_args "$@"
+wizard_main
