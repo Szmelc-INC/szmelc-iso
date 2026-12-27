@@ -124,6 +124,64 @@ make help       # every make target
 
 Design notes: [`DESIGN.md`](DESIGN.md) · build history: [`LOG.md`](LOG.md).
 
+## Szmelc-INC (SAUR)
+
+Verified builds are published to the **Szmelc-INC** (Software Application &
+Release Infrastructure) git host, org `szmelc-iso`, repo `szmelc-iso`.
+
+**The model.** Szmelc-INC is a git-based release host. A *branch* (`main`) is a
+release channel — consumers `git pull` to track it; a *tag* (`rel-*`) is a
+named release. Every pushed artifact is a real git commit, so history, diffs
+and rollbacks come for free. The PKGBUILD `pkgver` stays **static** (`0.1.0`);
+the revision lives in `pkgrel`, which the release workflow bumps once per push
+(the new SHA is tracked in the PKGBUILD, so a repeat run of the same commit is
+a no-op). SAUR consumers therefore always see a strictly newer build — no
+manual version bumps.
+
+**How to use it** (as an Arch PKGBUILD or by hand):
+
+```sh
+# track the channel
+SZMELCINC=https://szmelcinc.szmelc.local   # or your Szmelc-INC host
+git clone ${SZMELCINC}/szmelc-iso/szmelc-iso.git && cd szmelc-iso
+
+# what's current on the channel
+git log -1 --format='%h %cd %s' --date=short
+ls *.pkg.tar.zst
+
+# consume the newest build (pacman)
+pacman -U szmelc-iso-0.1.0-<pkgrel>-x86_64.pkg.tar.zst
+
+# or pin a named release
+git checkout rel-0.1.0
+```
+
+`source = ("${SZMELCINC}/szmelc-iso/szmelc-iso.git#ref=main")` works as a
+`git` source in a consumer PKGBUILD; `sha256sums` are then the hashes of the
+artifacts committed at that ref (record them with `git ls-tree`).
+
+**CI.** `.github/workflows/release.yml` runs on every push to `main` (and on
+`rel-*` tags): `make check` in an `archlinux:latest` container, `makepkg` of
+`packaging/arch/PKGBUILD`, the PKGREL bump, and a push of the finished
+`*.pkg.tar.zst` into the Szmelc-INC repo. One secret: `SZMELCINC_TOKEN` (a
+write token for the INC host).
+
+**Reproducibility.** The same source tree + Go toolchain + `makepkg` flags
+produce the same binaries. The PKG tarball itself may carry machine-specific
+timestamps/metadata — cosmetic only; the payload (and `sha256sums` of the
+files) is what SAUR consumers pin.
+
+### Known deviations from DESIGN.md (per its line 13)
+
+- `examples/base/szmelc.toml` omits the illustrative `repo.szmelc.com` custom
+  repo — it does not resolve on a stock machine and pacman aborts DB sync.
+  The `[pacman] repos` feature still works; add a reachable repo to use it.
+- `local_packages` build with plain rootless `makepkg`, not a clean chroot
+  (which needs root). Fine for packages without external makedepends.
+- Bootmode names from the anchor (`bios.syslinux.mbr`, `uefi-x64.systemd-boot.esp`)
+  are passed through verbatim; archiso ≥ 89 warns they are deprecated aliases
+  but still honours them.
+
 ## License
 
 MIT

@@ -1,0 +1,77 @@
+# Push verified builds to the Szmelc-INC (Software Application & Release
+# Infrastructure) git host — szmelc-iso/szmelc-iso.
+#
+# Szmelc-INC model: a *branch* (main) is a release channel, a *tag* (rel-*) is
+# a release. The PKGBUILD pkgver is static (0.1.0) and the PKGREL file carries
+# the revision; SAUR bumps pkgrel per push so new builds are strictly newer
+# without waiting for a version bump.
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ['rel-*']
+  workflow_dispatch:
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build deps
+        run: |
+          pacman -Sy --noconfirm go jq git make
+          mkdir -p /root/.cache/arch && mv /var/lib/pacman/cache/* /root/.cache/arch/ 2>/dev/null || true
+
+      - name: Test suite
+        run: make check
+
+      - name: Bump PKGREL (once per push, tracked in the repo)
+        id: bump
+        env:
+          SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PKGBUILD=packaging/arch/PKGBUILD
+          current=$(grep -m1 '^pkgrel=' "$PKGBUILD" | cut -d= -f2)
+          last_sha=$(sed -n 's/^#last_sha=//p' "$PKGBUILD")
+          if [ "$SHA" = "$last_sha" ] || { [ -n "${last_sha:-}" ] && git merge-base --is-ancestor "$SHA" "$last_sha" 2>/dev/null; }; then
+            echo "already at $current"
+          else
+            new=$((current + 1))
+            sed -i -E "s/^pkgrel=.*/pkgrel=$new/; s|^#last_sha=.*|#last_sha=$SHA|" "$PKGBUILD"
+            new=$new
+            git config user.name  "szmelc-release-bot"
+            git config user.email "release-bot@szmelc.local"
+            git add "$PKGBUILD"
+            git commit -m "release: pkgrel $new for $SHA"
+            new=$new
+            if git push origin HEAD:main; then
+              echo "bumped to $new"
+            else
+              echo "push failed — SAUR will bump again on the next push"
+            fi
+          fi
+
+      - name: Build the PKG
+        run: |
+          cd packaging/arch
+          makepkg --skippgpcheck --nodeps
+          ls -la *.pkg.tar.zst
+
+      - name: Publish to Szmelc-INC
+        env:
+          SZMELCINC_TOKEN: ${{ secrets.SZMELCINC_TOKEN }}
+        run: |
+          cd packaging/arch
+          # SZMELCINC_URL is set by the Szmelc-INC host; default is the self-host
+          # instance the toolkit ships in CI.
+          SZMELCINC_URL="${SZMELCINC_URL:-https://szmelcinc.szmelc.local}"
+          git clone "https://x-access-token:${SZMELCINC_TOKEN}@${SZMELCINC_URL#https://}/szmelc-iso.git" inc
+          cp *.pkg.tar.zst inc/
+          (cd inc && git config user.name szmelc-release-bot && git config user.email release-bot@szmelc.local \
+            && git add *.pkg.tar.zst && git commit -m "build $GITHUB_SHA" && git push origin main)
