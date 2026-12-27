@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-
-	"github.com/BurntSushi/toml"
 )
 
 // The typed schema. Anything a source file sets that does not land in one of
@@ -90,7 +88,7 @@ func collectFindings(path string) ([]finding, []string, error) {
 	}
 	for _, f := range files {
 		var s schema
-		md, derr := toml.DecodeFile(f, &s)
+		md, derr := tomlDecodeCached(f, &s)
 		if derr != nil {
 			add("red", "", "%s: %v", filepath.Base(f), derr)
 			continue
@@ -288,7 +286,7 @@ func countLevels(fs []finding) (reds, yellows int) {
 
 func cmdValidate(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: validate <path>")
+		return usageErr("usage: validate <path>")
 	}
 	findings, _, err := collectFindings(args[0])
 	if err != nil {

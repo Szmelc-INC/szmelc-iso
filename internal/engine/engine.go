@@ -53,7 +53,19 @@ const usage = `szmelc-iso config <command> [args]   (low-level engine)
 
 <path> is either a single .toml file or a directory whose *.toml files are
 deep-merged in lexical order.
+
+Exit codes: 0 success, 1 runtime/validation failure, 2 usage error.
 `
+
+// usageError marks bad invocation (wrong args, unknown target): exit 2, distinct
+// from runtime/validation failure (exit 1).
+type usageError struct{ msg string }
+
+func (e *usageError) Error() string { return e.msg }
+
+func usageErr(format string, a ...any) error {
+	return &usageError{msg: fmt.Sprintf(format, a...)}
+}
 
 // Run dispatches one engine sub-command (the old standalone `szmelc-config`
 // argv, minus the program name) and returns a process exit code. It is mounted
@@ -94,6 +106,11 @@ func Run(args []string) int {
 		return 1 // findings already printed
 	}
 	if err != nil {
+		var ue *usageError
+		if errors.As(err, &ue) {
+			fmt.Fprintln(os.Stderr, "szmelc-iso config: "+err.Error())
+			return 2
+		}
 		fmt.Fprintln(os.Stderr, "szmelc-iso config: "+err.Error())
 		return 1
 	}
@@ -133,12 +150,42 @@ func loadTOMLFiles(path string) ([]map[string]any, []string, error) {
 	var maps []map[string]any
 	for _, f := range files {
 		m := map[string]any{}
-		if _, err := toml.DecodeFile(f, &m); err != nil {
+		if _, err := tomlDecodeCached(f, &m); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", f, err)
 		}
 		maps = append(maps, normalizeMap(m))
 	}
 	return maps, files, nil
+}
+
+// fileContents caches each config file's bytes within one run so an input
+// that can only be read once (a pipe, e.g. /dev/stdin) survives the several
+// decode passes a command makes (validate reads each file for the schema,
+// the line map and the merged config).
+var fileContents = map[string][]byte{}
+
+// configFileBytes returns a config file's bytes, reading it at most once per
+// path per process (pipes like /dev/stdin die on a second read).
+func configFileBytes(path string) ([]byte, error) {
+	key := filepath.Clean(path)
+	if b, ok := fileContents[key]; ok {
+		return b, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	fileContents[key] = b
+	return b, nil
+}
+
+// tomlDecodeCached decodes a config file into v from the cached bytes.
+func tomlDecodeCached(path string, v any) (toml.MetaData, error) {
+	b, err := configFileBytes(path)
+	if err != nil {
+		return toml.MetaData{}, err
+	}
+	return toml.NewDecoder(bytes.NewReader(b)).Decode(v)
 }
 
 // resolveConfig loads and merges <path> into one map.
@@ -337,7 +384,7 @@ func slug(s string) string {
 
 func cmdResolve(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: resolve <path>")
+		return usageErr("usage: resolve <path>")
 	}
 	cfg, _, err := resolveConfig(args[0])
 	if err != nil {
@@ -352,15 +399,21 @@ func cmdMerge(args []string) error {
 	var out string
 	var path string
 	for i := 0; i < len(args); i++ {
-		if args[i] == "-o" && i+1 < len(args) {
+		if args[i] == "-o" {
+			if i+1 >= len(args) || out != "" {
+				return usageErr("usage: merge <path> [-o FILE]")
+			}
 			out = args[i+1]
 			i++
 			continue
 		}
+		if path != "" || strings.HasPrefix(args[i], "-") {
+			return usageErr("usage: merge <path> [-o FILE]")
+		}
 		path = args[i]
 	}
 	if path == "" {
-		return fmt.Errorf("usage: merge <path> [-o FILE]")
+		return usageErr("usage: merge <path> [-o FILE]")
 	}
 	cfg, _, err := resolveConfig(path)
 	if err != nil {
@@ -383,7 +436,7 @@ var splitSections = []string{"os", "pacman", "files", "hooks"}
 
 func cmdSplit(args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf("usage: split <file> <outdir>")
+		return usageErr("usage: split <file> <outdir>")
 	}
 	cfg, _, err := resolveConfig(args[0])
 	if err != nil {
@@ -437,7 +490,7 @@ func cmdSplit(args []string) error {
 
 func cmdGet(args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf("usage: get <path> <dotted.key>")
+		return usageErr("usage: get <path> <dotted.key>")
 	}
 	cfg, _, err := resolveConfig(args[0])
 	if err != nil {
@@ -462,8 +515,11 @@ func cmdGet(args []string) error {
 }
 
 func cmdEmit(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: emit <path> <what> [name]")
+	if len(args) < 2 || len(args) > 3 {
+		return usageErr("usage: emit <path> <what> [name]")
+	}
+	if len(args) == 3 && args[1] != "hook" {
+		return usageErr("usage: emit <path> %s", args[1])
 	}
 	cfg, srcFiles, err := resolveConfig(args[0])
 	if err != nil {
@@ -499,8 +555,8 @@ func cmdEmit(args []string) error {
 	case "env":
 		emitEnv(cfg)
 	case "hook":
-		if len(args) < 3 {
-			return fmt.Errorf("usage: emit <path> hook <name>")
+		if len(args) != 3 {
+			return usageErr("usage: emit <path> hook <name>")
 		}
 		body, err := resolveHook(cfg, args[2], srcFiles[0])
 		if err != nil {
@@ -508,7 +564,7 @@ func cmdEmit(args []string) error {
 		}
 		fmt.Print(body)
 	default:
-		return fmt.Errorf("unknown emit target %q", what)
+		return usageErr("unknown emit target %q", what)
 	}
 	return nil
 }

@@ -46,7 +46,7 @@ type Outline struct {
 
 func cmdOutline(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: outline <path>")
+		return usageErr("usage: outline <path>")
 	}
 	o, err := buildOutline(args[0])
 	if err != nil {
@@ -263,7 +263,7 @@ func scanLocations(files []string) map[string]srcLoc {
 	aot := map[string]int{} // array-of-table name -> next index, across files
 
 	for _, f := range files {
-		data, err := os.ReadFile(f)
+		data, err := configFileBytes(f)
 		if err != nil {
 			continue
 		}
