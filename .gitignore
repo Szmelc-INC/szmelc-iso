@@ -28,3 +28,6 @@ build/
 packaging/arch/pkg/
 packaging/arch/src/
 packaging/arch/makepkg/
+
+# scratch build-artifact dir (accidental go build output)
+bin/
