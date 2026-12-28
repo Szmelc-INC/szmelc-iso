@@ -1,0 +1,207 @@
+# SzmelcInstall — install wizard design
+
+Ship an archinstall-style text-mode installer *inside* SzmelcISO live images and
+expose the same logic as a host-side CLI. One answers file → one reproducible
+install; the same answers also produce a validated `szmelc.toml` via
+`genconfig.sh`.
+
+## Where it fits
+
+- `install/szmelcinstall` — the interactive, text-mode step wizard. Runs on
+  the live medium (it is shipped there via the `[[files]]` overlay mapping) and
+  also from a host against an attached target disk.
+- `install/genconfig.sh` — host-side, non-interactive: answers file →
+  `szmelc.toml` validated against this repo's config spec.
+- `install/szmelcinstall-lib.sh` — shared, dependency-free helpers (logging,
+  prompts, `run`/dry-run executor, answers parser). Sourced by both scripts.
+- `install/answers.example.txt` — documented sample answers file; also the
+  default for `make szmelcinstall`.
+
+## Language & architecture decision
+
+**Bash, no Python.**
+
+Justification:
+
+1. The wizard executes on the **live medium before the target has any
+   userspace**, and inside `arch-chroot` during install. Bash is the shell of
+   that environment and is guaranteed. `python3` is **not** part of Arch's
+   `base` group and is not guaranteed on the live medium.
+2. Every step is a thin wrapper over an existing CLI tool (`parted`,
+   `mkfs.*`, `mount`, `pacstrap`, `arch-chroot`, `bootctl`,
+   `syslinux-install_update`, `useradd`, `chpasswd`). Shell glue is the
+   natural fit and matches DESIGN.md's "core language: Bash + Makefile".
+3. Interaction is a linear step wizard with confirm prompts (`read -p`,
+   `select`) — not the repo's Go/Bubble Tea TUI, which stays reserved for
+   config browsing.
+4. The one place a real language shines (TOML parsing/validation) is already
+   solved by `bin/szmelc-config`; `genconfig.sh` shells out to it.
+
+Downsides accepted: bash has weak data structures, so all shared state lives in
+one flat answers file (format below) loaded into `ANS_foo_bar` variables; a
+tiny parser is duplicated between `szmelcinstall` and `genconfig.sh` —
+deliberately, so each script stays standalone on the ISO.
+
+## Wizard steps — frozen contracts (contract-first)
+
+Every step is a function with the signature below. Steps are independent:
+each reads only the `ANS_*` variables it documents and writes only the ones it
+documents as "R" (result). A step must never reach into another step's
+internals. `wizard_main` is the only place that sequences them.
+
+```bash
+# install/szmelcinstall-lib.sh — shared, dependency-free
+load_answers()      # load_answers <file>      parse answers into ANS_* vars
+answers_env()       # answers_env               print all ANS_* as KEY=VALUE
+ask()               # ask <var> <prompt> [default]   prompt; default on empty
+confirm()           # confirm <prompt>          y/n; returns 0 on yes
+die()               # die <msg>                exit 1 with red message
+log() ok() warn()   # console helpers (same style as lib/common.sh)
+run()               # run <cmd...>             execute; print under dry-run
+need_tool()         # need_tool <tool>         die if not installed
+
+# install/szmelcinstall — the wizard
+wizard_main()       # orchestrate; honors: --dry-run --answers FILE --steps a,b,c
+step_mirror()       # mirror select. R: ANS_MIRROR_SERVER ("" = keep live list)
+step_disk()         # disk select + wipe + parted partition.
+                    #  R: ANS_DISK_DEVICE ANS_PART_EFI ANS_PART_ROOT ANS_PART_SWAP
+step_format()       # mkfs on the partitions from step_disk.
+step_mount()        # mount root + boot/esp + swap under ANS_MOUNT_ROOT (/mnt).
+step_base()         # pacstrap -K $ANS_MOUNT_ROOT <base packages>.
+step_bootloader()   # systemd-boot (bootctl) or syslinux, per ANS_BOOTLOADER.
+step_user()         # useradd + chpasswd + sudo wheel, per ANS_USER_*.
+step_packages()     # arch-chroot pacman -S --noconfirm $ANS_EXTRA_PACKAGES.
+step_first_boot()   # hostname, timezone, enable services, first-boot oneshot.
+```
+
+Each step is idempotent *within a run* and requires the previous step's
+results to be present in `ANS_*`; if they are missing the step dies with a
+clear message rather than guessing.
+
+### Dry-run
+
+`szmelcinstall --dry-run` sets `DRY_RUN=1`. Every `run` call then prints the
+exact command (prefixed `# dry-run:`) instead of executing it, and every
+destructive step (`step_disk`, `step_format`, `step_mount`, `step_base`,
+`step_bootloader`, `step_user`, `step_packages`) prints the full command list
+for its phase with the phase header. Confirmation prompts are still asked so a
+dry run exercises the whole flow end-to-end without touching disk. `run` uses
+`printf '%q '` quoting so the printed commands are copy-paste safe.
+
+### Answers collected at the end
+
+`wizard_main` finishes by printing a summary and, if `--write-answers FILE`
+was given, writing the final `ANS_*` set to `FILE` (and a summary line
+`# generated by szmelcinstall <date>` at top). That file is the exact input
+format `genconfig.sh` consumes.
+
+## Answers file format (normative)
+
+One flat text file. Lines are `key = value`; `#` starts a comment; blank
+lines ignored. Keys are flat and dotted (`os.name`), not TOML tables. Values
+are raw strings (no quoting needed); commas split arrays. The parser is
+deliberately tiny and lives in `install/szmelcinstall-lib.sh` (`load_answers`)
+and is re-implemented in `install/genconfig.sh`.
+
+```text
+# example answers — see install/answers.example.txt
+os.name = SzmelcOS
+os.label = SZMELC
+os.edition = base
+os.arch = x86_64
+os.bootmodes = uefi-x64.systemd-boot.esp
+mirror.server =
+disk.device = /dev/sda
+disk.swap = 2G
+disk.efi = yes
+fs.root = ext4
+mount.root = /mnt
+bootloader = systemd-boot
+pacman.packages = base, linux, linux-firmware, networkmanager, sudo, nano, git
+pacman.local_packages =
+user.name = szmelc
+user.password =
+user.sudo = yes
+user.shell = /bin/bash
+extra.packages =
+first_boot.hostname = szmelc
+first_boot.timezone = Europe/Amsterdam
+first_boot.enable_networkmanager = yes
+```
+
+Missing keys default to the documented defaults in `load_answers`; unknown
+keys are warned about (yellow) but not fatal — this keeps the answers file
+forward-compatible.
+
+## genconfig.sh — answers → valid szmelc.toml
+
+Contract: `genconfig.sh [OPTIONS] ANSWERS_FILE` writes one TOML document to
+stdout that passes the repo's own validator (`szmelc-config validate`). It
+maps answers to config sections:
+
+| answers key | config output |
+|---|---|
+| `os.*` | `[os]` (name/arch required; label ≤ 11 chars) |
+| `os.bootmodes` | `[os] bootmodes = [...]` |
+| `pacman.packages` | `[pacman] packages = [...]` |
+| `pacman.local_packages` | `[pacman] local_packages = [...]` (only if set) |
+| `first_boot.*` | `[hooks] on_first_boot = '''...'''` |
+
+It never emits `[pacman] repos` (matches the anchor's documented deviation:
+an unreachable repo aborts `pacman` DB sync; the wizard installs from the live
+medium's own sources instead). User/password/disk are install-time state and
+are intentionally **not** representable in a config — `genconfig.sh` emits a
+comment listing what it deliberately omitted.
+
+The Makefile target runs `szmelc-config validate` on the output before
+accepting it (see Wiring).
+
+## Wiring
+
+### Makefile target
+
+```make
+.PHONY: szmelcinstall
+szmelcinstall: ## Generate a validated szmelc.toml from wizard answers [ANSWERS=<file>]
+	@install/genconfig.sh "$(or $(ANSWERS),$(ROOT)/install/answers.example.txt)" \
+	  | $(CFGBIN) validate /dev/stdin
+```
+
+(`$(CFGBIN)` builds the engine first, so this validates with the real spec.)
+A convenience `make szmelcinstall-answers` runs the interactive wizard with
+`--write-answers` for later reuse.
+
+### Overlay mapping (live-medium shipping)
+
+The wizard is shipped inside the ISO by mapping it through the anchor config's
+`[[files]]` mechanism, all under `/usr/local/bin/` so that
+`szmelcinstall` can `source` its library relative to its own location:
+
+| overlay src | target | mode |
+|---|---|---|
+| `overlay/usr/local/bin/szmelcinstall` | `/usr/local/bin/szmelcinstall` | 0755 |
+| `overlay/usr/local/bin/szmelcinstall-lib.sh` | `/usr/local/bin/szmelcinstall-lib.sh` | 0755 |
+| `overlay/usr/local/bin/genconfig.sh` | `/usr/local/bin/genconfig.sh` | 0755 |
+| `overlay/usr/share/szmelc/answers.example.txt` | `/usr/share/szmelc/answers.example.txt` | 0644 |
+| `overlay/usr/share/szmelc/DESIGN.md` | `/usr/share/szmelc/DESIGN.md` | 0644 |
+
+The canonical sources live in `install/`; the overlay copies are kept in sync
+by hand and verified by `make validate` (which fails red if an overlay src is
+missing).
+
+## Verification
+
+- `bash -n install/*.sh` — syntax.
+- `shellcheck` (if present) on all install scripts.
+- `make validate` on the anchor config — green (0 red).
+- `make check` — green (unchanged suite).
+- `install/genconfig.sh install/answers.example.txt | szmelc-config validate /dev/stdin` — green.
+
+## Follow-ups (intentionally not wired now)
+
+- Making the wizard itself *generate* an answers file from live selections is
+  a UI nicety, not a contract; `--write-answers` already covers the need.
+- `syslinux-install_update` is not present on this host and is optional:
+  BIOS `syslinux` install is documented but only exercised in dry-run here.
+- A `make` target that copies `install/` → `overlay/` (auto-sync) is left as
+  future work; hand-sync + red-failing validation is the guardrail today.

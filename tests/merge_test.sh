@@ -94,6 +94,18 @@ check "broken-red exits non-zero" "1" "$?"
 NO_COLOR=1 $B validate "$ROOT/examples/broken-yellow/szmelc.toml" >/dev/null 2>&1
 check "broken-yellow exits zero" "0" "$?"
 
+# --- 6. help + consistent exit codes (0 ok / 1 runtime / 2 usage) ----
+help_out="$($B --help)"; check "--help exits zero" "0" "$?"
+for cmd in resolve merge split get validate outline project set unset add rm emit; do
+  grep -qw "$cmd" <<<"$help_out"; check "help documents $cmd" "0" "$?"
+done
+grep -q "^Exit codes:" <<<"$help_out"; check "help documents exit codes" "0" "$?"
+$B >/dev/null 2>&1; check "no args exits 2" "2" "$?"
+$B bogus >/dev/null 2>&1; check "unknown command exits 2" "2" "$?"
+$B get only-one-arg >/dev/null 2>&1; check "bad arg count exits 2" "2" "$?"
+$B emit "$TMP/append" bogus >/dev/null 2>&1; check "unknown emit target exits 2" "2" "$?"
+$B get "$TMP/nope.toml" os.name >/dev/null 2>&1; check "missing file exits 1" "1" "$?"
+
 echo
 if (( fails )); then
   echo "$fails test(s) failed"

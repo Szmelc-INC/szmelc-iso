@@ -43,6 +43,31 @@ src  = "usr/local/bin/szmelc-hello"
 dst  = "/usr/local/bin/szmelc-hello"
 mode = "0755"
 
+[[files]]
+src  = "usr/local/bin/szmelcinstall"
+dst  = "/usr/local/bin/szmelcinstall"
+mode = "0755"
+
+[[files]]
+src  = "usr/local/bin/szmelcinstall-lib.sh"
+dst  = "/usr/local/bin/szmelcinstall-lib.sh"
+mode = "0755"
+
+[[files]]
+src  = "usr/local/bin/genconfig.sh"
+dst  = "/usr/local/bin/genconfig.sh"
+mode = "0755"
+
+[[files]]
+src  = "usr/share/szmelc/answers.example.txt"
+dst  = "/usr/share/szmelc/answers.example.txt"
+mode = "0644"
+
+[[files]]
+src  = "usr/share/szmelc/DESIGN.md"
+dst  = "/usr/share/szmelc/DESIGN.md"
+mode = "0644"
+
 [hooks]
 customize_airootfs = "hooks/customize.sh"   # external file
 on_build = '''

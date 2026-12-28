@@ -592,6 +592,9 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 		os.Remove(tmp.Name())
 		return err
 	}
+	// Keep the read-once cache honest: after a write, later resolves in this
+	// process must see the new bytes (the TUI edits many times in one run).
+	fileContents[filepath.Clean(path)] = append([]byte(nil), data...)
 	return nil
 }
 

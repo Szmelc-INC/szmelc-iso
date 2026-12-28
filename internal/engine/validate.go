@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,33 +12,10 @@ import (
 	"sync"
 
 	"github.com/BurntSushi/toml"
-)
 
-// The typed schema. Anything a source file sets that does not land in one of
-// these fields is an "unknown key" (red).
-type schema struct {
-	OS struct {
-		Name      string   `toml:"name"`
-		Label     string   `toml:"label"`
-		Edition   string   `toml:"edition"`
-		Arch      string   `toml:"arch"`
-		Bootmodes []string `toml:"bootmodes"`
-	} `toml:"os"`
-	Pacman struct {
-		Repos []struct {
-			Name   string `toml:"name"`
-			Server string `toml:"server"`
-		} `toml:"repos"`
-		Packages      []string `toml:"packages"`
-		LocalPackages []string `toml:"local_packages"`
-	} `toml:"pacman"`
-	Files []struct {
-		Src  string `toml:"src"`
-		Dst  string `toml:"dst"`
-		Mode string `toml:"mode"`
-	} `toml:"files"`
-	Hooks map[string]string `toml:"hooks"`
-}
+	"github.com/sernik77/szmelc-iso/internal/distro"
+	"github.com/sernik77/szmelc-iso/internal/spec"
+)
 
 // finding is one validation result. Key is the dotted config path it concerns
 // (e.g. "os.label", "files[1].mode") so the TUI can colour that exact row;
@@ -46,15 +24,6 @@ type finding struct {
 	Level string `json:"level"` // "red" | "yellow"
 	Key   string `json:"key"`
 	Msg   string `json:"msg"`
-}
-
-// knownKeys are the dotted paths the schema above accepts. Used to tell a
-// legitimate `packages!` (array-replace marker) from a genuine typo.
-var knownKeys = map[string]bool{
-	"os.name": true, "os.label": true, "os.edition": true,
-	"os.arch": true, "os.bootmodes": true,
-	"pacman.repos": true, "pacman.packages": true, "pacman.local_packages": true,
-	"files": true, "hooks": true,
 }
 
 // stripBangs removes a trailing "!" from every "."-separated segment.
@@ -89,26 +58,28 @@ func collectFindings(path string) ([]finding, []string, error) {
 		return nil, nil, err
 	}
 	for _, f := range files {
-		var s schema
-		md, derr := toml.DecodeFile(f, &s)
-		if derr != nil {
+		raw := map[string]any{}
+		if _, derr := tomlDecodeCached(f, &raw); derr != nil {
 			add("red", "", "%s: %v", filepath.Base(f), derr)
 			continue
 		}
+		// Merging into an empty table strips the "key!" replace markers, so
+		// what is left must match the typed config exactly.
+		m := map[string]any{}
+		mergeMap(m, normalizeMap(raw))
+		var buf bytes.Buffer
+		if eerr := toml.NewEncoder(&buf).Encode(m); eerr != nil {
+			add("red", "", "%s: %v", filepath.Base(f), eerr)
+			continue
+		}
+		var c spec.Config
+		md, derr := toml.Decode(buf.String(), &c)
+		if derr != nil {
+			add("red", "", "%s: wrong type: %v", filepath.Base(f), derr)
+			continue
+		}
 		for _, key := range md.Undecoded() {
-			// Join the raw segments rather than key.String(), which re-quotes
-			// any segment containing "!" (the array-replace marker).
 			k := strings.Join(key, ".")
-			// hooks.* is an open map, keep it quiet.
-			if strings.HasPrefix(k, "hooks.") {
-				continue
-			}
-			// A trailing "!" is the documented array-replace marker, not part
-			// of the key name — `packages!` is `packages`. Strip it (on any
-			// segment) before deciding whether the key is really unknown.
-			if stripped := stripBangs(k); stripped != k && knownKeys[stripped] {
-				continue
-			}
 			add("red", k, "%s: unknown key %q", filepath.Base(f), k)
 		}
 	}
@@ -122,11 +93,9 @@ func collectFindings(path string) ([]finding, []string, error) {
 	if str(cfg, "os.name") == "" {
 		add("red", "os.name", "os.name is required")
 	}
-	arch := str(cfg, "os.arch")
-	if arch == "" {
-		add("red", "os.arch", "os.arch is required")
-	} else if arch != "x86_64" {
-		add("yellow", "os.arch", "os.arch=%q — only x86_64 is exercised by this toolkit", arch)
+	typed, _, terr := Load(path)
+	if terr == nil {
+		checkBuild(typed, add)
 	}
 
 	for _, bm := range getStringSlice(cfg, "os.bootmodes") {
@@ -206,8 +175,13 @@ func collectFindings(path string) ([]finding, []string, error) {
 
 	// packages
 	pkgs := getStringSlice(cfg, "pacman.packages")
-	if len(pkgs) == 0 {
-		add("yellow", "pacman.packages", "pacman.packages is empty — the ISO will be close to unusable")
+	isArch := typed.Build.Distro == "" || typed.Build.Distro == "arch"
+	if len(typed.AllPackages()) == 0 {
+		key := "software.packages"
+		if isArch {
+			key = "pacman.packages"
+		}
+		add("yellow", key, "%s is empty — the image will hold little more than the base system", key)
 	}
 	seen := map[string]bool{}
 	for _, p := range pkgs {
@@ -218,7 +192,7 @@ func collectFindings(path string) ([]finding, []string, error) {
 	}
 	// Resolvability against the host's sync databases (repos + groups). Only
 	// meaningful without custom repos, whose contents the host cannot see.
-	if len(getTableSlice(cfg, "pacman.repos")) == 0 {
+	if isArch && len(typed.AllRepos()) == 0 {
 		if known := syncNames(); known != nil {
 			for _, p := range pkgs {
 				if !known[p] {
@@ -288,7 +262,7 @@ func countLevels(fs []finding) (reds, yellows int) {
 
 func cmdValidate(args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: validate <path>")
+		return usageErr("usage: validate <path>")
 	}
 	findings, _, err := collectFindings(args[0])
 	if err != nil {
@@ -376,4 +350,59 @@ func syncNames() map[string]bool {
 		syncKnown = m
 	})
 	return syncKnown
+}
+
+// checkBuild validates everything that depends on the chosen distribution.
+func checkBuild(c spec.Config, add func(level, key, format string, a ...any)) {
+	raw := c
+	c.Defaults()
+	if raw.OS.Arch == "" {
+		add("red", "os.arch", "os.arch is required")
+	}
+	enum := func(key, v string, allowed []string) {
+		if v != "" && !contains(allowed, v) {
+			add("red", key, "%s = %q is not valid (want %s)", key, v, strings.Join(allowed, ", "))
+		}
+	}
+	enum("build.builder", raw.Build.Builder, spec.Builders)
+	enum("build.executor", raw.Build.Executor, spec.Executors)
+	enum("build.compression", raw.Build.Compression, spec.Compressions)
+	for _, o := range raw.Build.Outputs {
+		enum("build.outputs", o, spec.Outputs)
+	}
+	if d, err := distro.Get(c.Build.Distro, c.Distros); err != nil {
+		add("red", "build.distro", "%v", err)
+	} else {
+		if _, err := d.ArchName(c.OS.Arch); err != nil {
+			add("red", "os.arch", "%v", err)
+		}
+		if d.Family != "pacman" && (len(c.Pacman.Packages) > 0 || len(c.Pacman.Repos) > 0) {
+			add("red", "pacman.packages", "[pacman] only applies to Arch; use [software] for %s", d.Name)
+		}
+	}
+	repos := func(prefix string, rs []spec.Repo) {
+		for i, r := range rs {
+			k := fmt.Sprintf("%s[%d]", prefix, i)
+			enum(k+".sig", r.Sig, spec.Sigs)
+			if r.Sig == "never" || r.Sig == "optional" {
+				add("yellow", k, "repository %q is used without mandatory signature checks (sig = %q)", r.Name, r.Sig)
+			}
+		}
+	}
+	repos("pacman.repos", c.Pacman.Repos)
+	repos("software.repos", c.Software.Repos)
+	for i, l := range raw.Layers {
+		k := fmt.Sprintf("layers[%d]", i)
+		enum(k+".mode", l.Mode, spec.LayerModes)
+		enum(k+".conflict", l.Conflict, spec.ConflictRules)
+		if l.Name == "" {
+			add("red", k, "layers[%d] has no name", i)
+		}
+		if d, err := distro.Get(l.Distro, c.Distros); err != nil {
+			add("red", k+".distro", "layers[%d]: %v", i, err)
+		} else if _, err := d.ArchName(c.OS.Arch); err != nil {
+			add("red", k+".distro", "layers[%d]: %v", i, err)
+		}
+		repos(k+".repos", l.Repos)
+	}
 }

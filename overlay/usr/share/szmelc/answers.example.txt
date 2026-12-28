@@ -1,0 +1,36 @@
+# Example answers for szmelcinstall / genconfig.sh.
+# Format (normative, see install/DESIGN.md): `key = value`, # comments.
+# Blank values use the documented defaults; keys not listed use defaults too.
+#
+# A config generated from these answers passes `make szmelcinstall` (which
+# validates the output with the repo's own engine).
+
+os.name = SzmelcOS
+os.label = SZMELC
+os.edition = base
+os.arch = x86_64
+os.bootmodes = uefi-x64.systemd-boot.esp
+
+# leave empty to keep the live medium's mirror list
+mirror.server =
+
+disk.device =
+disk.swap = 2G
+disk.efi = yes
+fs.root = ext4
+mount.root = /mnt
+bootloader = systemd-boot
+
+pacman.packages = base, linux, linux-firmware, networkmanager, sudo, nano, git
+pacman.local_packages =
+
+user.name = szmelc
+user.password =
+user.sudo = yes
+user.shell = /bin/bash
+
+extra.packages =
+
+first_boot.hostname = szmelc
+first_boot.timezone = UTC
+first_boot.enable_networkmanager = yes

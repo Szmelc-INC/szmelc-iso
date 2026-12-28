@@ -28,7 +28,7 @@ import (
 func (a *app) commands() []*cobra.Command {
 	return []*cobra.Command{
 		a.cmdInit(), a.cmdTUI(), a.cmdInfo(),
-		a.cmdBuild(), a.cmdProfile(), a.cmdTest(), a.cmdClean(), a.cmdSquash(), a.cmdUnsquash(), a.cmdFold(), a.cmdMake(),
+		a.cmdBuild(), a.cmdPlan(), a.cmdTest(), a.cmdRun(), a.cmdDistros(), a.cmdSnapshot(), a.cmdClean(), a.cmdSquash(), a.cmdUnsquash(), a.cmdFold(),
 		a.cmdValidate(), a.cmdConfig(),
 		a.cmdDocs(), a.cmdDoctor(), a.cmdDiagnose(), a.cmdSettings(), a.cmdActions(), a.cmdEngine(),
 	}
@@ -193,19 +193,6 @@ func dirLine(d info.Dir, sizes bool) string {
 	return d.Path
 }
 
-func human(n int64) string {
-	const u = 1024
-	if n < u {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(u), 0
-	for m := n / u; m >= u; m /= u {
-		div *= u
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
-}
-
 func (a *app) levels(reds, yellows int) string {
 	if reds == 0 && yellows == 0 {
 		return a.st.Green.Render("clean")
@@ -215,173 +202,12 @@ func (a *app) levels(reds, yellows int) string {
 
 // --- build --------------------------------------------------------------------
 
-func (a *app) cmdBuild() *cobra.Command {
-	var fs, iso, test, uefi bool
-	c := &cobra.Command{
-		Use: "build", Aliases: []string{"b"}, GroupID: "build",
-		Short: "Build the ISO (validate → profile → local packages → mkarchiso)",
-		Long: `Build the ISO from the active config. Runs rootless (no sudo): validation,
-profile assembly, local package builds, the on_build hook, then mkarchiso.
-On failure the output is scanned and the likely cause and fixes are printed.`,
-		Example: `  szmelc-iso build
-  szmelc-iso build --test          # then boot it in QEMU
-  szmelc-iso -C ~/iso/desk build   # another project`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			target := "build"
-			switch {
-			case fs:
-				target = "build-fs"
-			case iso:
-				target = "build-iso"
-			}
-			if err := a.runMake(target); err != nil {
-				return err
-			}
-			if test {
-				return a.runMake("test", uefiVar(uefi)...)
-			}
-			return nil
-		},
-	}
-	c.Flags().BoolVar(&fs, "fs", false, "build only the root filesystem")
-	c.Flags().BoolVar(&iso, "iso", false, "only (re)pack the ISO from an assembled profile")
-	c.Flags().BoolVarP(&test, "test", "t", false, "boot the result in QEMU afterwards")
-	c.Flags().BoolVar(&uefi, "uefi", false, "with --test: boot via UEFI (OVMF)")
-	c.MarkFlagsMutuallyExclusive("fs", "iso")
-	return c
-}
-
-func uefiVar(u bool) []string {
-	if u {
-		return []string{"UEFI=1"}
-	}
-	return nil
-}
-
-func (a *app) cmdProfile() *cobra.Command {
-	return &cobra.Command{
-		Use: "profile", GroupID: "build",
-		Short: "Assemble the archiso profile/ without building (inspect what mkarchiso gets)",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return a.runMake("profile") },
-	}
-}
-
-func (a *app) cmdTest() *cobra.Command {
-	var uefi bool
-	var timeout int
-	var iso string
-	c := &cobra.Command{
-		Use: "test", Aliases: []string{"t", "boot"}, GroupID: "build",
-		Short: "Boot the latest ISO headless in QEMU and wait for a login prompt",
-		Example: `  szmelc-iso test
-  szmelc-iso test --uefi --timeout 600`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			vars := uefiVar(uefi)
-			if timeout > 0 {
-				vars = append(vars, "QEMU_TIMEOUT="+strconv.Itoa(timeout))
-			}
-			if iso != "" {
-				abs, _ := filepath.Abs(iso)
-				vars = append(vars, "ISO="+abs)
-			}
-			return a.runMake("test", vars...)
-		},
-	}
-	c.Flags().BoolVar(&uefi, "uefi", false, "boot via UEFI (needs edk2-ovmf)")
-	c.Flags().IntVar(&timeout, "timeout", 0, "seconds to wait for the prompt (default 300)")
-	c.Flags().StringVar(&iso, "iso", "", "boot this ISO instead of the newest in out/")
-	return c
-}
-
-func (a *app) cmdClean() *cobra.Command {
-	var dist bool
-	c := &cobra.Command{
-		Use: "clean", Aliases: []string{"c"}, GroupID: "build",
-		Short: "Remove build scratch (work/, profile/); --dist also out/ and caches",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if dist {
-				return a.runMake("distclean")
-			}
-			return a.runMake("clean")
-		},
-	}
-	c.Flags().BoolVar(&dist, "dist", false, "also remove out/ (built ISOs) and .build-cache/")
-	return c
-}
-
-func (a *app) cmdSquash() *cobra.Command {
-	return &cobra.Command{
-		Use: "squash <dir> [out.sfs]", GroupID: "build",
-		Short: "Pack a directory into a squashfs image (zstd)",
-		Args:  cobra.RangeArgs(1, 2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			vars := []string{"SRC=" + absp(args[0])}
-			if len(args) == 2 {
-				vars = append(vars, "SFS="+absp(args[1]))
-			}
-			return a.runMake("squash", vars...)
-		},
-	}
-}
-
-func (a *app) cmdUnsquash() *cobra.Command {
-	return &cobra.Command{
-		Use: "unsquash <img.sfs> [dest]", GroupID: "build",
-		Short: "Unpack a squashfs image",
-		Args:  cobra.RangeArgs(1, 2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			vars := []string{"SFS=" + absp(args[0])}
-			if len(args) == 2 {
-				vars = append(vars, "DEST="+absp(args[1]))
-			}
-			return a.runMake("unsquash", vars...)
-		},
-	}
-}
-
-func (a *app) cmdFold() *cobra.Command {
-	return &cobra.Command{
-		Use: "fold <img.sfs> [subpath]", GroupID: "build",
-		Short: "Lift files out of a squashfs (e.g. another ISO's rootfs) into overlay/",
-		Args:  cobra.RangeArgs(1, 2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			vars := []string{"SFS=" + absp(args[0])}
-			if len(args) == 2 {
-				vars = append(vars, "SUB="+args[1])
-			}
-			return a.runMake("fold", vars...)
-		},
-	}
-}
-
 func absp(p string) string {
 	a, err := filepath.Abs(p)
 	if err != nil {
 		return p
 	}
 	return a
-}
-
-func (a *app) cmdMake() *cobra.Command {
-	return &cobra.Command{
-		Use: "make <target> [VAR=value…]", GroupID: "build",
-		Short:              "Run any toolkit make target with the resolved config/project",
-		DisableFlagParsing: true,
-		Args:               cobra.MinimumNArgs(1),
-		ValidArgsFunction: func(cmd *cobra.Command, args []string, _ string) ([]string, cobra.ShellCompDirective) {
-			env, err := a.getEnv()
-			if err != nil || len(args) > 0 {
-				return nil, cobra.ShellCompDirectiveNoFileComp
-			}
-			n, _ := tui.ListActions(env.Share)
-			return n, cobra.ShellCompDirectiveNoFileComp
-		},
-		RunE: func(cmd *cobra.Command, args []string) error { return a.runMake(args[0], args[1:]...) },
-	}
 }
 
 // --- config -------------------------------------------------------------------
