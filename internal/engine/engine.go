@@ -270,10 +270,10 @@ func mergeMap(dst, src map[string]any) {
 func deepCopy(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
+		// Merge into an empty table rather than copying key by key, so a
+		// "key!" marker is stripped here too (a table seen for the first time).
 		out := make(map[string]any, len(t))
-		for k, e := range t {
-			out[k] = deepCopy(e)
-		}
+		mergeMap(out, t)
 		return out
 	case []any:
 		return deepCopySlice(t)
