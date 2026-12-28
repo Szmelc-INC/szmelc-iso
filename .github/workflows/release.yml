@@ -23,7 +23,7 @@ jobs:
       - name: Build the package as an unprivileged user
         run: |
           useradd -m builder
-          cp -r . /home/builder/src
+          cp -a . /home/builder/src
           chown -R builder: /home/builder/src
           cd /home/builder/src/packaging/arch
           sed -i 's|^source=.*|source=("szmelc-iso::git+file:///home/builder/src")|' PKGBUILD
