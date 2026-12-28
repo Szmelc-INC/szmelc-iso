@@ -17,7 +17,7 @@
           src = ./.;
           # NAR hash of `go mod vendor`; refresh after go.mod changes with
           # `nix build` (it prints the expected hash on mismatch).
-          vendorHash = "sha256-MkgIdVnODlWXJdT71gR9AbG5zig6DOMNbxycZ1N0rjU=";
+          vendorHash = "sha256-extzIqVkKLUw8/kiOaJr+67CyJPPXgLwBOABEGIxVqo=";
           subPackages = [ "cmd/szmelc-iso" ];
           ldflags = [ "-s" "-w" "-X main.version=${version}" ];
           env.CGO_ENABLED = 0;

@@ -23,8 +23,11 @@ race: ## Run the tests with the race detector
 
 lint: ## gofmt, go vet, shell syntax
 	@test -z "$$(gofmt -l cmd internal docs *.go)" || { gofmt -l cmd internal docs *.go; exit 1; }
+	@if [ -d .git ] || [ -f .git ]; then x=$$(git ls-files --others --ignored --exclude-standard cmd internal docs examples packaging | grep -vE '/(work|out|\.build-cache|src|pkg)/|\.pkg\.tar'); \
+	  test -z "$$x" || { echo "sources hidden by .gitignore:"; echo "$$x"; exit 1; }; fi
 	go vet ./...
 	sh -n internal/build/live/init
+	sh -n internal/build/live/szmelcinstall
 	@if command -v actionlint >/dev/null; then actionlint; fi
 
 install: ## Install binary, completions, docs, icon [DESTDIR= PREFIX=]
