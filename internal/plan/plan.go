@@ -68,6 +68,9 @@ type Plan struct {
 	Steps     []Step            `json:"steps"`
 	Artifacts []Artifact        `json:"artifacts"`
 	Notes     []string          `json:"notes,omitempty"`
+	// Lock is a file held for the whole run, so two builds cannot share one
+	// scratch directory. Empty: no locking.
+	Lock string `json:"lock,omitempty"`
 }
 
 // Add appends steps.

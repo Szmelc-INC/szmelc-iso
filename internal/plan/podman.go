@@ -48,7 +48,7 @@ func Containerize(p *Plan, stage string, mounts []string) (*Plan, error) {
 		}
 		inner.Steps = append(inner.Steps, s)
 	}
-	out := &Plan{Title: p.Title + ", in podman", Distro: p.Distro, Arch: p.Arch, Env: p.Env, Artifacts: p.Artifacts, Notes: p.Notes,
+	out := &Plan{Title: p.Title + ", in podman", Distro: p.Distro, Arch: p.Arch, Env: p.Env, Artifacts: p.Artifacts, Notes: p.Notes, Lock: p.Lock,
 		Tools: []Tool{{Name: "podman", Pkg: "podman"}, {Name: "unshare", Pkg: "util-linux"}}}
 	out.Add(prepare...)
 	out.Add(

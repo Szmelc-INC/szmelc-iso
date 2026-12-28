@@ -30,7 +30,7 @@ type rule struct {
 }
 
 // summaries are generic wrap-up lines; the specific error is on another line.
-var summaries = regexp.MustCompile(`errors were encountered while validating|^make: \*\*\*|==> ERROR: (file|binary) not found: `)
+var summaries = regexp.MustCompile(`==> ERROR: Failed to install packages to new root|errors were encountered while validating|^make: \*\*\*|==> ERROR: (file|binary) not found: `)
 
 // toolPkg maps a missing tool to the Arch package that provides it.
 var toolPkg = map[string]string{
@@ -48,6 +48,11 @@ func noSuchPackage(m []string) Diagnosis {
 }
 
 var rules = []rule{
+	{"pacman-download", regexp.MustCompile(`error: (?:failed retrieving file '([^']+)'|failed to commit transaction \(failed to retrieve)`), func(m []string) Diagnosis {
+		return Diagnosis{Title: "Packages could not be downloaded",
+			Why:   "A mirror was unreachable, or it already replaced the package by a newer one (error 404).",
+			Fixes: []string{"build again: databases are refreshed every time", "szmelc-iso config set build.mirror https://another.mirror"}, Key: "build.mirror", Doc: "troubleshooting"}
+	}},
 	{"apk-not-found", regexp.MustCompile(`required by: world\[([^\]=<>~]+)`), noSuchPackage},
 	{"dnf-not-found", regexp.MustCompile(`(?:No match for argument|Unable to find a match): (\S+)`), noSuchPackage},
 	{"apt-not-found", regexp.MustCompile(`E: Unable to locate package (\S+)`), noSuchPackage},

@@ -479,6 +479,11 @@ func (a *app) cmdClean() *cobra.Command {
 				return err
 			}
 			d := build.DefaultDirs(env.Project)
+			unlock, err := plan.Lock(build.LockFile(d))
+			if err != nil {
+				return err
+			}
+			defer unlock()
 			var ps []string
 			if es, err := os.ReadDir(d.Work); err == nil && len(es) > 0 {
 				if _, err := os.Stat(filepath.Join(d.Work, build.Marker)); err != nil {

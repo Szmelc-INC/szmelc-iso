@@ -116,3 +116,18 @@ func TestCheck(t *testing.T) {
 		t.Error("relative chroot accepted")
 	}
 }
+
+func TestLockKeepsBuildsApart(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "sub", "lock")
+	unlock, err := Lock(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := run(t, &Plan{Lock: f, Steps: []Step{{ID: "a", Where: Host, Script: "true"}}}); !errors.Is(err, ErrBusy) {
+		t.Errorf("err = %v", err)
+	}
+	unlock()
+	if _, err := run(t, &Plan{Lock: f, Steps: []Step{{ID: "a", Where: Host, Script: "true"}}}); err != nil {
+		t.Error(err)
+	}
+}

@@ -57,6 +57,13 @@ func (r *Runner) Run(ctx context.Context, p *Plan) error {
 		}
 		return fmt.Errorf("%w: %s (on Arch: pkexec pacman -S --needed %s)", ErrMissingTools, strings.Join(names, ", "), strings.Join(pkgs, " "))
 	}
+	if p.Lock != "" {
+		unlock, err := Lock(p.Lock)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	for i, s := range p.Steps {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -70,6 +77,29 @@ func (r *Runner) Run(ctx context.Context, p *Plan) error {
 		}
 	}
 	return nil
+}
+
+// ErrBusy means another process holds the lock.
+var ErrBusy = errors.New("another build of this project is running")
+
+// Lock takes an exclusive lock on path. The kernel drops it when the process
+// ends, so a crash never leaves a stale one.
+func Lock(path string) (unlock func(), err error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }
 
 func (r *Runner) notify(e Event) {
