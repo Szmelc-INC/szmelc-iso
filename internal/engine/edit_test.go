@@ -287,3 +287,93 @@ func TestDropPath(t *testing.T) {
 		t.Error("os.name not dropped")
 	}
 }
+
+// Editing one repository must not lose fields the edit did not mention.
+func TestRepoFieldsSurviveEdits(t *testing.T) {
+	p := writeCfg(t, `[os]
+name = "x"
+arch = "x86_64"
+[software]
+repos = [ { name = "a", server = "https://a", suite = "s", components = ["c", "d"], key = "k.asc", sig = "optional" } ]
+`)
+	mustEdit(t, p, "add", "software.repos", "b=https://b key=b.asc")
+	c, _, err := Load(p)
+	if err != nil || len(c.Software.Repos) != 2 {
+		t.Fatalf("%v %+v", err, c.Software.Repos)
+	}
+	a := c.Software.Repos[0]
+	if a.Suite != "s" || len(a.Components) != 2 || a.Key != "k.asc" || a.Sig != "optional" {
+		t.Errorf("lost fields: %+v", a)
+	}
+}
+
+func TestLayersAddSetRemove(t *testing.T) {
+	p := writeCfg(t, "[os]\nname = \"x\"\narch = \"x86_64\"\n")
+	mustEdit(t, p, "add", "layers", "alp distro=alpine mode=strata packages=a+b expose=apk")
+	mustEdit(t, p, "add", "layers", "k distro=arch mode=kernel")
+	mustEdit(t, p, "set", "layers[0].release", "edge")
+	if _, err := Edit(p, "add", "layers", "alp distro=arch"); err == nil {
+		t.Error("duplicate layer accepted")
+	}
+	mustEdit(t, p, "rm", "layers", "k")
+	c, _, err := Load(p)
+	if err != nil || len(c.Layers) != 1 || c.Layers[0].Release != "edge" || len(c.Layers[0].Packages) != 2 {
+		t.Fatalf("%v %+v", err, c.Layers)
+	}
+}
+
+func TestBoolKey(t *testing.T) {
+	p := writeCfg(t, "[os]\nname = \"x\"\n")
+	mustEdit(t, p, "set", "live.autologin", "true")
+	if c, _, _ := Load(p); !c.Live.Autologin {
+		t.Error("not set")
+	}
+	if _, err := Edit(p, "set", "live.autologin", "maybe"); err == nil {
+		t.Error("accepted a non-boolean")
+	}
+}
+
+// "key!" inside a table that is seen for the first time is still a marker.
+func TestReplaceMarkerInANewTable(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "10.toml"), []byte("[os]\nname = \"x\"\narch = \"x86_64\"\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "20.toml"), []byte("[pacman]\n\"packages!\" = [\"a\"]\n"), 0o644)
+	if v := get(t, d, "pacman.packages"); len(v.([]any)) != 1 {
+		t.Errorf("%v", v)
+	}
+	fs, err := Validate(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fs {
+		if f.Level == "red" {
+			t.Errorf("unexpected: %s", f.Msg)
+		}
+	}
+}
+
+func TestSplitThenMergeIsLossless(t *testing.T) {
+	p := writeCfg(t, `[os]
+name = "x"
+arch = "x86_64"
+[build]
+distro = "debian"
+[[layers]]
+name = "a"
+distro = "alpine"
+[distros.foo]
+bootstrap = "true"
+`)
+	d := filepath.Join(t.TempDir(), "config.d")
+	if _, err := Split(p, d); err != nil {
+		t.Fatal(err)
+	}
+	a, _, _ := Resolve(p)
+	b, _, err := Resolve(d)
+	if err != nil || !reflect.DeepEqual(a, b) {
+		t.Fatalf("%v\n%v\n%v", err, a, b)
+	}
+	if _, err := Split(p, d); err == nil {
+		t.Error("split into a used config.d/ must refuse")
+	}
+}

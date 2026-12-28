@@ -1,0 +1,17 @@
+# Local package: listed in pacman.local_packages, built with makepkg into a
+# local repo during `szmelc-iso build`, installed like any other package.
+pkgname=arch-example-welcome
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Arch Example welcome message"
+arch=('any')
+license=('MIT')
+
+package() {
+  install -d "$pkgdir/usr/bin"
+  cat > "$pkgdir/usr/bin/arch-example-welcome" <<'EOF'
+#!/usr/bin/env bash
+echo "Welcome to Arch Example. This command came from pkgbuilds/arch-example-welcome/."
+EOF
+  chmod 0755 "$pkgdir/usr/bin/arch-example-welcome"
+}

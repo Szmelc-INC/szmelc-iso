@@ -117,7 +117,7 @@ type Custom struct {
 
 // Outputs, builders and other closed vocabularies.
 var (
-	Outputs       = []string{"iso", "tar", "squashfs", "disk", "oci"}
+	Outputs       = []string{"iso", "disk", "oci", "tar", "squashfs"}
 	Builders      = []string{"auto", "native", "universal"}
 	Executors     = []string{"auto", "host", "podman"}
 	Compressions  = []string{"zstd", "xz", "gzip", "lz4"}

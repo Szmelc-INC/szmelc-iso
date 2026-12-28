@@ -1,0 +1,15 @@
+# Ubuntu with a snap seeded into the image.
+# Build:  szmelc-iso -C examples/ubuntu-snap build --test
+
+[os]
+name  = "Ubuntu Example"
+label = "UBUNTU_EX"
+arch  = "x86_64"
+
+[build]
+distro = "ubuntu"
+
+[software]
+packages = ["network-manager", "snapd"]
+services = ["NetworkManager"]
+snaps    = ["hello-world"]

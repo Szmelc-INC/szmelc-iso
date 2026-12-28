@@ -64,6 +64,13 @@ func window(ls []string, at, h int) []string {
 	return ls[off : off+h]
 }
 
+func plural(n int, w string) string {
+	if n == 1 {
+		return "1 " + w
+	}
+	return fmt.Sprintf("%d %ss", n, w)
+}
+
 func human(n int64) string {
 	f := float64(n)
 	for _, u := range []string{"B", "KiB", "MiB", "GiB"} {
@@ -182,7 +189,7 @@ func (m *Model) headerLine() string {
 		case reds > 0:
 			r = m.st.BadgeRed.Render(fmt.Sprintf("%d to fix", reds))
 		case yellows > 0:
-			r = m.st.BadgeYellow.Render(fmt.Sprintf("%d warnings", yellows))
+			r = m.st.BadgeYellow.Render(plural(yellows, "warning"))
 		default:
 			r = m.st.BadgeOK.Render("ready")
 		}
@@ -233,12 +240,14 @@ func (m *Model) mark(level string) string {
 func (m *Model) listPane(w, h int) []string {
 	rs := m.rows()
 	in := w - 2
-	lw := 0
+	// The label column gets whatever the values do not need.
+	lw, vw := 0, 0
 	for _, r := range rs {
 		if !r.header && r.value != "" {
-			lw = max(lw, min(ansi.StringWidth(r.label), in*55/100))
+			lw, vw = max(lw, ansi.StringWidth(r.label)), max(vw, ansi.StringWidth(r.value))
 		}
 	}
+	lw = min(lw, max(in*50/100, in-6-vw))
 	var body []string
 	end := min(len(rs), m.off[m.page]+h-2)
 	for i := m.off[m.page]; i < end; i++ {
@@ -251,17 +260,17 @@ func (m *Model) listPane(w, h int) []string {
 		label, value := cutTo(r.label, in-4), ""
 		if r.value != "" {
 			label = fit(r.label, lw)
-			value = cutTo(r.value, max(0, in-lw-6))
+			value = "  " + cutTo(r.value, max(0, in-lw-6))
 		}
 		if i == m.cur[m.page] {
 			mk := " "
 			if r.level != "" {
 				mk = levelMark[r.level]
 			}
-			body = append(body, m.st.Selected.Render(fit(" "+mk+" "+label+"  "+value, in)))
+			body = append(body, m.st.Selected.Render(fit(" "+mk+" "+label+value, in)))
 			continue
 		}
-		body = append(body, " "+m.mark(r.level)+" "+m.st.Silver.Render(label)+"  "+m.st.Muted.Render(value))
+		body = append(body, " "+m.mark(r.level)+" "+m.st.Silver.Render(label)+m.st.Muted.Render(value))
 	}
 	if len(rs) == 0 {
 		body = []string{"", m.st.Muted.Render("   nothing matches")}
@@ -498,8 +507,11 @@ func (m *Model) footerLine() string {
 		if r, ok := m.row(); ok && r.remove != nil {
 			keys = append([]string{"d", "remove"}, keys...)
 		}
-		if m.page != pgOverview {
-			keys = append(keys, "a", "add")
+		for _, r := range m.rows() {
+			if strings.HasPrefix(r.label, "+ ") {
+				keys = append(keys, "a", "add")
+				break
+			}
 		}
 		keys = append(keys, "b", "build", "u", "undo", "q", "quit")
 	}

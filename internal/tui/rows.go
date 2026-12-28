@@ -164,11 +164,15 @@ func (m *Model) welcomeRows() []row {
 func (m *Model) overviewRows() []row {
 	var rs []row
 	reds, yellows := engine.Counts(m.findings)
-	switch {
-	case reds+yellows == 0 && m.planErr == nil:
+	if reds == 0 && m.planErr == nil {
 		rs = append(rs, head("Status"), row{label: "Ready to build", level: "ok", value: "b", detail: m.summary(), run: (*Model).startBuild})
-	default:
-		rs = append(rs, head(fmt.Sprintf("Problems (%d)", reds+yellows)))
+	}
+	if reds+yellows > 0 || m.planErr != nil {
+		title := "Warnings"
+		if reds > 0 || m.planErr != nil {
+			title = "Problems"
+		}
+		rs = append(rs, head(title))
 		if m.planErr != nil {
 			rs = append(rs, row{label: m.planErr.Error(), level: "red", detail: m.planErr.Error(), run: func(m *Model) tea.Cmd { m.goPage(pgSystem); return nil }})
 		}

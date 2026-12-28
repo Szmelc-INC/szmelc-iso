@@ -68,8 +68,7 @@ var catalog = []Distro{
 	{ID: "void", Name: "Void Linux", Family: "xbps", Release: "current", Releases: "current", Init: Runit,
 		Mirror: "https://repo-default.voidlinux.org", Arches: both,
 		Base: []string{"base-system"}, Kernel: []string{"linux"}, KernelRe: "linux",
-		Repos: []spec.Repo{{Name: "main", Server: "{mirror}/current"}},
-		Note:  "needs the xbps tools on the host (AUR: xbps)"},
+		Repos: []spec.Repo{{Name: "main", Server: "{mirror}/current"}}},
 }
 
 var elRepos = []spec.Repo{

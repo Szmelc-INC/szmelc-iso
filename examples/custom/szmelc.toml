@@ -1,0 +1,29 @@
+# A distribution szmelc-iso does not know: Void with musl, described in TOML.
+# Build:  szmelc-iso -C examples/custom build --test
+
+[os]
+name  = "Void Musl"
+label = "VOID_MUSL"
+arch  = "x86_64"
+
+[build]
+distro = "void-musl"
+
+[software]
+packages = ["htop"]
+
+# The bootstrap script fills $ROOT. It also gets $ARCH, $RELEASE, $MIRROR,
+# $PACKAGES, $STAGE (scratch) and $CACHE (kept between builds).
+[distros.void-musl]
+tools    = ["curl", "tar"]
+init     = "runit"
+mirror   = "https://repo-default.voidlinux.org"
+packages = ["base-system"]
+kernel   = ["linux"]
+bootstrap = '''
+curl -fsSL "$MIRROR/static/xbps-static-latest.x86_64-musl.tar.xz" | tar -xJ -C "$STAGE"
+mkdir -p "$ROOT/var/db/xbps/keys"
+cp "$STAGE"/var/db/xbps/keys/* "$ROOT/var/db/xbps/keys/"
+prepare_root "$ROOT"
+XBPS_ARCH=x86_64-musl "$STAGE/usr/bin/xbps-install.static" -Sy -r "$ROOT" -c "$CACHE" -R "$MIRROR/current/musl" $PACKAGES
+'''

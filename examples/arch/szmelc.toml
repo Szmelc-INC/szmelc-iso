@@ -1,0 +1,49 @@
+# Arch Example — szmelc-iso config.
+# Reference: `szmelc-iso docs config` · keys: `szmelc-iso config keys`
+#
+# Any [section] may live in its own file under config.d/ instead; those files
+# are deep-merged in lexical order:
+#   scalars -> last write wins · tables -> deep-merged
+#   arrays  -> appended, UNLESS the key ends in "!" (then replaced)
+
+[os]
+name      = "Arch Example"
+label     = "ARCH_EXAMPL"        # ISO volume label, <= 11 chars
+edition   = "base"
+arch      = "x86_64"
+bootmodes = ["bios.syslinux", "uefi.systemd-boot"]
+
+[build]
+distro  = "arch"
+outputs = ["iso"]
+
+[pacman]
+# Extra repositories (https only; $arch is expanded by pacman):
+# repos = [ { name = "myrepo", server = "https://repo.example.com/$arch" } ]
+packages = [
+  "base", "linux", "linux-firmware",
+  "networkmanager", "sudo", "nano", "git",
+]
+# Built locally from ./pkgbuilds/<name>/PKGBUILD
+local_packages = ["arch-example-welcome"]
+
+# Host -> ISO file mapping. src is relative to ./overlay/,
+# dst is absolute on the ISO, mode is the on-ISO permission.
+[[files]]
+src  = "etc/skel/.bashrc"
+dst  = "/etc/skel/.bashrc"
+mode = "0644"
+
+[[files]]
+src  = "usr/local/bin/arch-example-hello"
+dst  = "/usr/local/bin/arch-example-hello"
+mode = "0755"
+
+[hooks]
+customize_airootfs = "hooks/customize.sh"   # runs inside the rootfs chroot
+on_build = '''
+  echo "building $OS_NAME ($OS_EDITION) for $OS_ARCH"
+'''
+on_first_boot = '''
+  systemctl enable --now NetworkManager
+'''

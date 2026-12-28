@@ -2,6 +2,7 @@ package distro
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/sernik77/szmelc-iso/internal/plan"
@@ -297,15 +298,28 @@ func (xbps) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 		}
 		repos.WriteString(" --repository=" + q(s))
 	}
-	script := fmt.Sprintf(`R=%s
-[ -d /var/db/xbps/keys ] || { echo 'signing keys not found: /var/db/xbps/keys (install xbps)' >&2; exit 1; }
-mkdir -p "$R/var/db/xbps/keys" %s
-cp /var/db/xbps/keys/* "$R/var/db/xbps/keys/"
+	// Few hosts have xbps installed; Void publishes static binaries of it,
+	// together with the repository keys, for exactly this purpose.
+	script := fmt.Sprintf(`R=%s; S=%s; C=%s
+mkdir -p "$R/var/db/xbps/keys" "$C" "$S"
+if command -v xbps-install >/dev/null && [ -d /var/db/xbps/keys ]; then
+  X=xbps-install; cp /var/db/xbps/keys/* "$R/var/db/xbps/keys/"
+else
+  curl -fsSL --proto '=https' %s/static/xbps-static-latest.%s-musl.tar.xz | tar -xJ -C "$S"
+  X=$S/usr/bin/xbps-install.static; cp "$S"/var/db/xbps/keys/* "$R/var/db/xbps/keys/"
+fi
 prepare_root "$R"
-XBPS_ARCH=%s xbps-install -Sy -r "$R" -c %s%s %s
-`, q(r.Root), q(r.Cache+"/xbps"), arch, q(r.Cache+"/xbps"), repos.String(), plan.QuoteAll(r.packages()))
+XBPS_ARCH=%s "$X" -Sy -r "$R" -c "$C"%s %s
+`, q(r.Root), q(r.Stage+"/xbps"), q(r.Cache+"/xbps"), q(r.D.Mirror), hostMachine(), arch, repos.String(), plan.QuoteAll(r.packages()))
 	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with xbps", plan.NS, script)},
-		[]plan.Tool{{Name: "xbps-install", Pkg: "xbps (AUR)"}}, nil
+		[]plan.Tool{{Name: "curl", Pkg: "curl"}, {Name: "tar", Pkg: "tar"}}, nil
+}
+
+func hostMachine() string {
+	if runtime.GOARCH == "arm64" {
+		return "aarch64"
+	}
+	return "x86_64"
 }
 
 // --- custom ([distros.<id>]) --------------------------------------------------------
@@ -328,7 +342,7 @@ func (custom) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 	}
 	env := map[string]string{"ROOT": r.Root, "ARCH": r.Arch, "RELEASE": r.Release, "MIRROR": r.Mirror,
 		"PACKAGES": strings.Join(r.packages(), " "), "STAGE": r.Stage, "CACHE": r.Cache + "/" + r.D.ID, "PROJECT": r.Project}
-	b := r.step("bootstrap", "Bootstrap "+r.D.ID+" (custom)", plan.NS, "mkdir -p \"$ROOT\" \"$CACHE\"\n"+c.Bootstrap)
+	b := r.step("bootstrap", "Bootstrap "+r.D.ID+" (custom)", plan.NS, "mkdir -p \"$ROOT\" \"$STAGE\" \"$CACHE\"\n"+c.Bootstrap)
 	b.Env = env
 	steps := []plan.Step{b}
 	if strings.TrimSpace(c.Install) != "" {

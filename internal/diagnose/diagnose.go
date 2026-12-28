@@ -39,7 +39,26 @@ var toolPkg = map[string]string{
 	"go": "go", "unshare": "util-linux", "xorriso": "libisoburn",
 }
 
+// noSuchPackage is the shared diagnosis of every non-pacman package manager.
+func noSuchPackage(m []string) Diagnosis {
+	return Diagnosis{Title: "Package not found: " + m[1],
+		Why:   "The distribution's repositories have no package named '" + m[1] + "'. It may be called differently there, live in a repository that is not enabled, or belong to another release.",
+		Fixes: []string{"szmelc-iso config rm software.packages " + m[1], "add the repository that has it: szmelc-iso config add software.repos …"},
+		Key:   "software.packages", Value: m[1], Doc: "distros"}
+}
+
 var rules = []rule{
+	{"apk-not-found", regexp.MustCompile(`required by: world\[([^\]=<>~]+)`), noSuchPackage},
+	{"dnf-not-found", regexp.MustCompile(`(?:No match for argument|Unable to find a match): (\S+)`), noSuchPackage},
+	{"apt-not-found", regexp.MustCompile(`E: Unable to locate package (\S+)`), noSuchPackage},
+	{"apt-no-candidate", regexp.MustCompile(`E: Package '([^']+)' has no installation candidate`), noSuchPackage},
+	{"nix-not-found", regexp.MustCompile(`error: attribute '([^']+)' missing`), noSuchPackage},
+	{"xbps-not-found", regexp.MustCompile(`Package '([^']+)' not found in repository pool`), noSuchPackage},
+	{"unsigned", regexp.MustCompile(`(?:NOKEY|signature from .* is (?:unknown trust|invalid)|GPG check FAILED|NO_PUBKEY (\S*)|UNTRUSTED signature)`), func(m []string) Diagnosis {
+		return Diagnosis{Title: "A package signature could not be verified",
+			Why:   "A repository is signed with a key this build does not know, or is not signed at all.",
+			Fixes: []string{"give the repository its key: key = \"keys/name.asc\"", "only if you trust the server completely: sig = \"never\""}, Key: "software.repos", Doc: "repos"}
+	}},
 	{"pkg-not-found", regexp.MustCompile(`error: target not found: (\S+)`), func(m []string) Diagnosis {
 		return Diagnosis{Title: "Package not found: " + m[1],
 			Why: "pacman cannot find '" + m[1] + "' in any configured repository. It may be misspelled, renamed, or only exist in the AUR.",
@@ -158,7 +177,7 @@ var rules = []rule{
 	{"mkarchiso-error", regexp.MustCompile(`\[mkarchiso\] ERROR: (.+)`), func(m []string) Diagnosis {
 		return Diagnosis{Title: "mkarchiso: " + m[1],
 			Why:   "mkarchiso rejected the generated profile or failed a stage.",
-			Fixes: []string{"szmelc-iso profile   # regenerate and inspect profile/", "szmelc-iso validate"},
+			Fixes: []string{"szmelc-iso plan -v   # every file and command of the build", "szmelc-iso validate"},
 			Doc:   "troubleshooting"}
 	}},
 }
