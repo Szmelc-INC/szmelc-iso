@@ -1,12 +1,10 @@
 package engine
 
-// `szmelc-config outline` — the structured view of a config that the TUI
-// renders. Everything the TUI shows (rows, values, verbose detail, validation
+// The structured view of a config that the TUI renders. Everything the TUI shows (rows, values, verbose detail, validation
 // colour, and the file+line to open in $EDITOR) is computed here, so the TUI
 // stays a pure front-end and the CLI can produce the identical data.
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,19 +40,6 @@ type Outline struct {
 	Orphans []finding     `json:"orphans"` // findings with no row to attach to
 	Reds    int           `json:"reds"`
 	Yellows int           `json:"yellows"`
-}
-
-func cmdOutline(args []string) error {
-	if len(args) != 1 {
-		return usageErr("usage: outline <path>")
-	}
-	o, err := buildOutline(args[0])
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(o)
 }
 
 func buildOutline(path string) (*Outline, error) {
@@ -119,6 +104,49 @@ func buildOutline(path string) (*Outline, error) {
 			Value:  fmt.Sprintf("%d — %s", len(lp), abbrev(lp, 4)),
 			Detail: strings.Join(lp, "\n"),
 		})
+	}
+
+	// --- everything else the registry knows, in registry order -------------
+	for _, ki := range registry {
+		sec, _, _ := strings.Cut(ki.Key, ".")
+		switch sec {
+		case "pacman", "files", "files[]", "layers[]", "hooks", "distros", "layers":
+			continue
+		}
+		switch ki.Key {
+		case "os.name", "os.label", "os.edition", "os.arch", "os.bootmodes":
+			continue
+		}
+		v, ok := getPath(cfg, ki.Key)
+		if !ok {
+			continue
+		}
+		it := OutlineItem{ID: ki.Key, Section: sec, Label: strings.TrimPrefix(ki.Key, sec+"."), Value: fmt.Sprint(v)}
+		switch ki.Kind {
+		case KindList, KindMulti:
+			xs := toStrings(v)
+			it.Value, it.Detail = fmt.Sprintf("%d — %s", len(xs), abbrev(xs, 4)), strings.Join(xs, "\n")
+		case KindRepos:
+			rs := toRepos(v)
+			names := make([]string, len(rs))
+			for i, r := range rs {
+				names[i] = r.Name
+				it.Detail += r.Name + "  " + r.Server + "\n"
+			}
+			it.Value = fmt.Sprintf("%d — %s", len(rs), abbrev(names, 4))
+		}
+		add(it)
+	}
+	for i, l := range getTableSlice(cfg, "layers") {
+		f := func(k string) string { s, _ := l[k].(string); return s }
+		add(OutlineItem{ID: fmt.Sprintf("layers[%d]", i), Section: "layers", Label: f("name"),
+			Value:  strings.TrimSpace(f("distro") + " " + f("release") + " · " + firstNonEmpty(f("mode"), "strata")),
+			Detail: "packages: " + strings.Join(toStrings(l["packages"]), " ") + "\nexpose: " + strings.Join(toStrings(l["expose"]), " ")})
+	}
+	if ds, ok := cfg["distros"].(map[string]any); ok {
+		for _, id := range sortedKeys(ds) {
+			add(OutlineItem{ID: "distros." + id, Section: "distros", Label: id, Value: "custom distribution"})
+		}
 	}
 
 	// --- [[files]] --------------------------------------------------------
@@ -341,4 +369,13 @@ func unquoteKey(k string) string {
 		}
 	}
 	return k
+}
+
+func sortedKeys(m map[string]any) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

@@ -1,0 +1,13 @@
+# NixOS, built by its own isoImage module in a private store (no /nix needed).
+# Build:  szmelc-iso -C examples/nixos build --test
+
+[os]
+name  = "Nix Example"
+label = "NIX_EX"
+arch  = "x86_64"
+
+[build]
+distro = "nixos"
+[software]
+packages = ["htop", "git"]      # nixpkgs attributes
+services = ["openssh"]          # services.<name>.enable = true

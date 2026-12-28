@@ -13,8 +13,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/sernik77/szmelc-iso/internal/distro"
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 // finding is one validation result. Key is the dotted config path it concerns
@@ -258,64 +258,6 @@ func countLevels(fs []finding) (reds, yellows int) {
 		}
 	}
 	return
-}
-
-func cmdValidate(args []string) error {
-	if len(args) != 1 {
-		return usageErr("usage: validate <path>")
-	}
-	findings, _, err := collectFindings(args[0])
-	if err != nil {
-		return err
-	}
-	printFindings(findings)
-	reds, yellows := countLevels(findings)
-	fmt.Printf("\n%d red, %d yellow\n", reds, yellows)
-	if reds > 0 {
-		return ErrInvalid
-	}
-	return nil
-}
-
-func printFindings(fs []finding) {
-	color := os.Getenv("NO_COLOR") == "" && isatty()
-	red := func(s string) string {
-		if color {
-			return "\x1b[31m" + s + "\x1b[0m"
-		}
-		return s
-	}
-	yellow := func(s string) string {
-		if color {
-			return "\x1b[33m" + s + "\x1b[0m"
-		}
-		return s
-	}
-	if len(fs) == 0 {
-		fmt.Println("config OK — no issues found")
-		return
-	}
-	// reds first, then yellows, each group stable
-	for _, want := range []string{"red", "yellow"} {
-		for _, f := range fs {
-			if f.Level != want {
-				continue
-			}
-			if want == "red" {
-				fmt.Println(red("RED   ") + f.Msg)
-			} else {
-				fmt.Println(yellow("YELLOW") + " " + f.Msg)
-			}
-		}
-	}
-}
-
-func isatty() bool {
-	fi, err := os.Stdout.Stat()
-	if err != nil {
-		return false
-	}
-	return fi.Mode()&os.ModeCharDevice != 0
 }
 
 var (

@@ -1,18 +1,11 @@
 package engine
 
-// Exported, in-process API. The CLI and TUI call these directly; the bash
-// pipeline reaches the same code through `szmelc-iso config <cmd>`.
+// Exported API, called directly by the CLI, the TUI and the builder.
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 )
-
-// ErrInvalid is returned by validate when at least one red finding exists.
-// The findings have already been printed; callers only set the exit code.
-var ErrInvalid = errors.New("config has red findings")
 
 // Finding is one validation result (exported alias of the internal type).
 type Finding = finding
@@ -102,14 +95,6 @@ func Get(path, key string) (any, bool, error) {
 // Counts returns the red/yellow totals of a finding list.
 func Counts(fs []Finding) (reds, yellows int) { return countLevels(fs) }
 
-func cmdProject(args []string) error {
-	if len(args) != 1 {
-		return fmt.Errorf("usage: project <path>")
-	}
-	fmt.Println(ProjectDir(args[0]))
-	return nil
-}
-
 // LooksLikePath reports whether a hook value is a path to a script rather
 // than an inline body.
 func LooksLikePath(s string) bool { return looksLikePath(s) }
@@ -117,3 +102,7 @@ func LooksLikePath(s string) bool { return looksLikePath(s) }
 // SyncNames returns every package and group in the host's pacman sync
 // databases (nil when unavailable). Cached for the process lifetime.
 func SyncNames() map[string]bool { return syncNames() }
+
+// Forget drops the cached file contents, so the next call reads the config
+// from disk again (after an external editor changed it).
+func Forget() { fileContents = map[string][]byte{} }

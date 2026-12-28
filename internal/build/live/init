@@ -1,0 +1,55 @@
+#!/bin/busybox sh
+# szmelc live init: distro-neutral. Finds the medium by its build id, stacks a
+# tmpfs over the squashfs image and hands over to the real init.
+# Kernel arguments: szmelc.id=ID (live medium)  szmelc.root=UUID (installed disk)
+#                   szmelc.toram  szmelc.break  init=PATH
+export PATH=/bin
+/bin/busybox --install -s /bin
+mkdir -p /proc /sys /dev /run /mnt
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev 2>/dev/null
+say() { echo "szmelc-live: $*" > /dev/console; }
+rescue() { say "$*"; say "dropping to a rescue shell"; exec setsid cttyhack sh; }
+ID= INIT= TORAM= BREAK= DISK=
+for a in $(cat /proc/cmdline); do case $a in
+  szmelc.id=*) ID=${a#*=};; init=*) INIT=${a#*=};; szmelc.root=*) DISK=${a#*=};; szmelc.toram) TORAM=1;; szmelc.break) BREAK=1;; esac; done
+while read -r m; do insmod "/modules/$m" 2>/dev/null; done < /modules/order
+[ -n "$BREAK" ] && rescue "break requested"
+handover() { # handover ROOT: pick an init and switch to it
+  [ -n "$INIT" ] || for i in /sbin/init /usr/lib/systemd/systemd /lib/systemd/systemd /init /bin/init; do
+    if [ -e $1$i ] || [ -L $1$i ]; then INIT=$i; break; fi; done
+  [ -n "$INIT" ] || rescue "no init in the root image"
+  mkdir -p $1/proc $1/sys $1/dev
+  for m in proc sys dev; do mount --move /$m $1/$m; done
+  exec switch_root $1 $INIT
+}
+if [ -n "$DISK" ]; then
+  mkdir -p /mnt/root; n=0
+  while [ $n -lt 60 ]; do
+    dev=$(findfs "UUID=$DISK" 2>/dev/null) && [ -n "$dev" ] && mount -t ext4 -o rw "$dev" /mnt/root && handover /mnt/root
+    n=$((n+1)); sleep 0.5
+  done
+  rescue "root filesystem $DISK not found"
+fi
+mkdir -p /mnt/medium; found=; n=0
+while [ -z "$found" ] && [ $n -lt 60 ]; do
+  for d in /sys/class/block/*; do d=/dev/${d##*/}
+    case $d in /dev/loop*|/dev/ram*|/dev/zram*) continue;; esac
+    for t in iso9660 vfat ext4; do
+      mount -r -t $t $d /mnt/medium 2>/dev/null || continue
+      if [ "$(cat /mnt/medium/live/id 2>/dev/null)" = "$ID" ]; then found=$d; break 2; fi
+      umount /mnt/medium
+    done; done
+  [ -n "$found" ] || { n=$((n+1)); sleep 0.5; }
+done
+[ -n "$found" ] || rescue "live medium $ID not found"
+say "medium on $found"
+mkdir -p /mnt/run /mnt/lower /mnt/root; mount -t tmpfs -o mode=755 tmpfs /mnt/run
+mkdir -p /mnt/run/szmelc/medium /mnt/run/szmelc/cow
+IMG=/mnt/medium/live/rootfs.squashfs
+if [ -n "$TORAM" ]; then say "copying to RAM"; cp $IMG /mnt/run/szmelc/ && IMG=/mnt/run/szmelc/rootfs.squashfs; fi
+mount -t squashfs -o ro,loop $IMG /mnt/lower || rescue "cannot mount the root image"
+mkdir -p /mnt/cow; mount -t tmpfs -o size=75%,mode=755 tmpfs /mnt/cow; mkdir -p /mnt/cow/up /mnt/cow/work
+mount -t overlay -o lowerdir=/mnt/lower,upperdir=/mnt/cow/up,workdir=/mnt/cow/work overlay /mnt/root || rescue "cannot mount overlay"
+if [ -n "$TORAM" ]; then umount /mnt/medium; else mount --move /mnt/medium /mnt/run/szmelc/medium; fi
+mkdir -p /mnt/root/run; mount --move /mnt/run /mnt/root/run
+handover /mnt/root

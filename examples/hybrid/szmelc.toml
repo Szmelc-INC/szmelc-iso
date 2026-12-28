@@ -1,0 +1,31 @@
+# A mutant: Debian userland, Arch kernel, Alpine and Fedora in /strata.
+# Build:  szmelc-iso -C examples/hybrid build --test
+
+[os]
+name  = "Hybrid Example"
+label = "HYBRID_EX"
+arch  = "x86_64"
+
+[build]
+distro = "debian"
+
+[[layers]]
+name   = "archkernel"
+distro = "arch"
+mode   = "kernel"
+
+[[layers]]
+name     = "alpine"
+distro   = "alpine"
+mode     = "strata"
+packages = ["figlet"]
+expose   = ["apk", "figlet"]
+
+[[layers]]
+name   = "fedora"
+distro = "fedora"
+mode   = "strata"
+expose = ["rpm"]
+
+[hooks]
+on_first_boot = "figlet HYBRID && rpm -q fedora-release"

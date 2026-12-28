@@ -13,6 +13,10 @@ edition   = "{{.Edition}}"
 arch      = "x86_64"
 bootmodes = ["bios.syslinux", "uefi.systemd-boot"]
 
+[build]
+distro  = "arch"
+outputs = {{.Outputs}}
+
 [pacman]
 # Extra repositories (https only; $arch is expanded by pacman):
 # repos = [ { name = "myrepo", server = "https://repo.example.com/$arch" } ]

@@ -23,9 +23,10 @@ type Topic struct {
 // order fixes the reading order; unknown files sort after, alphabetically.
 var order = []struct{ id, group string }{
 	{"index", "Start"}, {"quickstart", "Start"}, {"install", "Start"}, {"tui", "Start"},
-	{"cli", "Reference"}, {"config", "Reference"}, {"merge", "Reference"}, {"files", "Reference"},
-	{"local-packages", "Reference"}, {"hooks", "Reference"}, {"validation", "Reference"},
-	{"settings", "Reference"}, {"testing", "Guides"}, {"recipes", "Guides"},
+	{"distros", "Systems"}, {"outputs", "Systems"}, {"hybrids", "Systems"}, {"snapshot", "Systems"}, {"installer", "Systems"}, {"custom-distros", "Systems"},
+	{"config", "Reference"}, {"cli", "Reference"}, {"repos", "Reference"}, {"files", "Reference"}, {"hooks", "Reference"},
+	{"local-packages", "Reference"}, {"merge", "Reference"}, {"validation", "Reference"}, {"settings", "Reference"},
+	{"testing", "Guides"}, {"recipes", "Guides"},
 	{"troubleshooting", "Help"}, {"faq", "Help"}, {"glossary", "Help"},
 }
 

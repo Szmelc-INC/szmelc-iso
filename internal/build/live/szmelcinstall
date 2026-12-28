@@ -1,0 +1,100 @@
+#!/bin/sh
+# szmelcinstall: install the running live system onto a disk.
+# Distro-neutral: it copies the system you see, changes included, and adds the
+# same boot loader the medium uses. Layout: BIOS boot area, EFI partition, ext4.
+set -eu
+DISK="" YES="" USER_="" HOST="" TZ_="" DRY="" PWIN="" MED=/run/szmelc/medium LIB=/usr/lib/szmelc T=/run/szmelc/target
+usage() { cat <<U
+usage: szmelcinstall [options]     (without options it asks)
+  --disk DEV          target disk; EVERYTHING ON IT IS ERASED
+  --user NAME         create this administrator and lock root
+  --password-stdin    read the user's password from standard input
+  --hostname NAME     --timezone Region/City
+  --yes               do not ask for confirmation (needs --disk)
+  --dry-run           show what would happen
+U
+}
+die() { echo "szmelcinstall: $*" >&2; exit 1; }
+say() { echo ":: $*"; }
+while [ $# -gt 0 ]; do case $1 in
+  --disk) DISK=${2:?}; shift;; --user) USER_=${2:?}; shift;; --hostname) HOST=${2:?}; shift;; --timezone) TZ_=${2:?}; shift;;
+  --password-stdin) PWIN=1;; --yes) YES=1;; --dry-run|-n) DRY=1;; -h|--help) usage; exit 0;; *) usage >&2; die "unknown option: $1";; esac; shift; done
+[ "$(id -u)" = 0 ] || die "run this as root"
+for c in sfdisk mkfs.ext4 mkfs.vfat; do command -v $c >/dev/null || die "$c is missing in this system"; done
+[ -e $MED/boot/vmlinuz ] || die "the live medium is not mounted at $MED (started with copy-to-RAM? boot normally to install)"
+media=$(awk -v m=$MED '$2==m{print $1}' /proc/mounts)
+
+size() { echo $(( $(cat /sys/block/$1/size) / 2048 )); }   # MiB
+disks() { for d in /sys/block/*; do n=${d##*/}; case $n in loop*|ram*|zram*|sr*|fd*|dm-*|md*) continue;; esac
+  [ "$(cat $d/ro)" = 0 ] || continue; case $media in /dev/$n*) continue;; esac
+  printf '/dev/%s\t%s MiB\t%s\n' "$n" "$(size "$n")" "$(cat $d/device/model 2>/dev/null || true)"; done; }
+if [ -z "$DISK" ]; then
+  [ -z "$YES" ] || die "--yes needs --disk"
+  echo "Disks:"; disks; printf 'Install to which disk? '; read -r DISK
+  [ -n "$USER_" ] || { printf 'Name of the administrator to create (empty: keep the accounts as they are): '; read -r USER_; }
+  [ -n "$HOST" ] || { printf 'Hostname (empty: keep %s): ' "$(cat /etc/hostname)"; read -r HOST; }
+fi
+DISK=$(readlink -f "$DISK"); n=${DISK##*/}
+[ -b "$DISK" ] && [ -d /sys/block/$n ] || die "$DISK is not a whole disk"
+case $media in $DISK*) die "$DISK is the medium this system runs from";; esac
+grep -q "^$DISK" /proc/mounts && die "$DISK is in use: unmount it first"
+case $USER_ in *[!a-z0-9_-]*|-*|[0-9]*) die "invalid user name: $USER_";; esac
+case $HOST in *[!A-Za-z0-9.-]*) die "invalid hostname: $HOST";; esac
+[ -z "$TZ_" ] || [ -e "/usr/share/zoneinfo/$TZ_" ] || die "unknown timezone: $TZ_"
+used=$(( $(df -kP / | awk 'NR==2{print $3}') / 1024 )); img=$(( $(stat -c %s $MED/live/rootfs.squashfs) / 1048576 ))
+need=$(( img * 4 + used + 1024 ))
+[ "$(size $n)" -gt "$need" ] || die "$DISK is too small: about $need MiB needed"
+echo "This erases $DISK ($(size $n) MiB, $(cat /sys/block/$n/device/model 2>/dev/null || echo unknown model)) and installs this system on it."
+[ -z "$DRY" ] || { echo "dry run: nothing was changed"; exit 0; }
+[ -n "$YES" ] || { printf 'Type the disk name (%s) to continue: ' "$DISK"; read -r a; [ "$a" = "$DISK" ] || die "aborted"; }
+PW=; if [ -n "$PWIN" ]; then IFS= read -r PW; [ -n "$PW" ] || die "empty password"; fi
+
+p=$DISK; case $n in *[0-9]) p=${DISK}p;; esac
+cleanup() { umount $T/esp 2>/dev/null || true; for m in dev proc sys; do umount $T/root/$m 2>/dev/null || true; done; umount $T/root 2>/dev/null || true; }
+trap cleanup EXIT
+say "partitioning $DISK"
+sfdisk -q --wipe always --wipe-partitions always "$DISK" <<P
+label: gpt
+start=1MiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649
+start=2MiB, size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+start=514MiB, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+P
+i=0; while [ ! -b ${p}3 ] && [ $i -lt 20 ]; do i=$((i+1)); sleep 0.5; done
+[ -b ${p}3 ] || die "the kernel does not show the new partitions"
+UUID=$(cat /proc/sys/kernel/random/uuid)
+say "formatting"
+mkfs.vfat -F32 -n SZMELC_ESP ${p}2 >/dev/null
+mkfs.ext4 -q -F -L szmelc-root -U $UUID ${p}3
+mkdir -p $T/root $T/esp
+mount -t ext4 ${p}3 $T/root; mount -t vfat ${p}2 $T/esp
+say "copying the system (this takes a while)"
+cp -ax / $T/root/
+for d in dev proc sys run tmp mnt; do mkdir -p $T/root/$d; done; chmod 1777 $T/root/tmp
+R=$T/root
+printf 'UUID=%s / ext4 rw,relatime 0 1\n' $UUID > $R/etc/fstab
+[ ! -e $R/etc/machine-id ] || : > $R/etc/machine-id
+rm -f $R/etc/ssh/ssh_host_*_key $R/etc/ssh/ssh_host_*_key.pub $R/var/lib/szmelc/first-boot-done $R/etc/systemd/system/getty@tty1.service.d/autologin.conf
+[ -z "$HOST" ] || echo "$HOST" > $R/etc/hostname
+[ -z "$TZ_" ] || ln -sfn "/usr/share/zoneinfo/$TZ_" $R/etc/localtime
+for m in dev proc sys; do mount --bind /$m $R/$m; done
+if [ -n "$USER_" ]; then
+  say "creating $USER_"
+  chroot $R id "$USER_" >/dev/null 2>&1 || if [ -e $R/usr/sbin/useradd ] || [ -e $R/usr/bin/useradd ]; then
+    chroot $R useradd -m -s "$(chroot $R sh -c 'command -v bash || echo /bin/sh')" "$USER_"; else chroot $R adduser -D "$USER_"; fi
+  for g in wheel sudo; do ! grep -q "^$g:" $R/etc/group || { [ -e $R/usr/sbin/usermod ] || [ -e $R/usr/bin/usermod ]; } && chroot $R usermod -aG $g "$USER_" 2>/dev/null || chroot $R addgroup "$USER_" $g 2>/dev/null || true; done
+  if [ -n "$PW" ]; then printf '%s:%s\n' "$USER_" "$PW" | chroot $R chpasswd; else chroot $R passwd "$USER_"; fi
+  sed -i 's/^root:[^:]*:/root:!:/' $R/etc/shadow
+fi
+say "installing the boot loader"
+mkdir -p $T/esp/EFI/BOOT $T/esp/limine
+cp $MED/boot/vmlinuz $MED/boot/initramfs $T/esp/
+cp $MED/EFI/BOOT/*.EFI $T/esp/EFI/BOOT/ 2>/dev/null || true
+[ ! -e $MED/boot/limine/limine-bios.sys ] || cp $MED/boot/limine/limine-bios.sys $T/esp/limine/
+cmdline=$(sed 's/szmelc\.[a-z]*=*[^ ]*//g; s/BOOT_IMAGE=[^ ]*//; s/initrd=[^ ]*//' /proc/cmdline)
+printf 'timeout: 3\n\n/%s\n    protocol: linux\n    path: boot():/vmlinuz\n    module_path: boot():/initramfs\n    cmdline: szmelc.root=%s rw %s\n' "$(. /etc/os-release; echo "${PRETTY_NAME:-Linux}" | tr '/\n' '- ')" $UUID "$cmdline" > $T/esp/limine/limine.conf
+if [ -e $LIB/bios-mbr.bin ]; then
+  dd if=$LIB/bios-mbr.bin of=$DISK bs=440 count=1 conv=notrunc 2>/dev/null
+  dd if=$LIB/bios-boot.bin of=${p}1 bs=4096 conv=notrunc 2>/dev/null
+fi
+sync
+say "done: remove the medium and restart"

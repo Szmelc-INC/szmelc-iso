@@ -15,14 +15,16 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
-	"github.com/sernik77/szmelc-iso/docs"
-	"github.com/sernik77/szmelc-iso/internal/diagnose"
-	"github.com/sernik77/szmelc-iso/internal/doctor"
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/info"
-	"github.com/sernik77/szmelc-iso/internal/scaffold"
-	"github.com/sernik77/szmelc-iso/internal/settings"
-	"github.com/sernik77/szmelc-iso/internal/tui"
+	"github.com/Szmelc-INC/szmelc-iso/docs"
+	"github.com/Szmelc-INC/szmelc-iso/internal/diagnose"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/doctor"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/info"
+	"github.com/Szmelc-INC/szmelc-iso/internal/scaffold"
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/tui"
 )
 
 func (a *app) commands() []*cobra.Command {
@@ -30,7 +32,7 @@ func (a *app) commands() []*cobra.Command {
 		a.cmdInit(), a.cmdTUI(), a.cmdInfo(),
 		a.cmdBuild(), a.cmdPlan(), a.cmdTest(), a.cmdRun(), a.cmdDistros(), a.cmdSnapshot(), a.cmdClean(), a.cmdSquash(), a.cmdUnsquash(), a.cmdFold(),
 		a.cmdValidate(), a.cmdConfig(),
-		a.cmdDocs(), a.cmdDoctor(), a.cmdDiagnose(), a.cmdSettings(), a.cmdActions(), a.cmdEngine(),
+		a.cmdDocs(), a.cmdDoctor(), a.cmdDiagnose(), a.cmdSettings(),
 	}
 }
 
@@ -41,10 +43,12 @@ func (a *app) cmdInit() *cobra.Command {
 	var list bool
 	c := &cobra.Command{
 		Use: "init [dir]", Aliases: []string{"new"}, GroupID: "project",
-		Short: "Create a new project (config, overlay/, pkgbuilds/, hooks/)",
+		Short: "Create a new project for any distribution",
 		Long:  "Scaffold a ready-to-build project from a template. Existing files are never overwritten.",
 		Example: `  szmelc-iso init my-distro                         # base template, name from dir
   szmelc-iso init iso --template desktop --name "Szmelc Desktop"
+  szmelc-iso init fed --distro fedora --output iso,disk
+  szmelc-iso init mutant --template hybrid          # several distros in one
   szmelc-iso init --list                            # show templates`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -81,12 +85,21 @@ func (a *app) cmdInit() *cobra.Command {
 		},
 	}
 	f := c.Flags()
-	f.StringVarP(&o.Template, "template", "t", "base", "starter: base | minimal | desktop")
+	f.StringVarP(&o.Distro, "distro", "D", "arch", "base distribution (szmelc-iso distros)")
+	f.StringVarP(&o.Release, "release", "r", "", "distribution release (default: the current one)")
+	f.StringSliceVarP(&o.Outputs, "output", "o", nil, "iso, disk, tar, squashfs, oci (default: iso)")
+	f.StringVarP(&o.Template, "template", "t", "", "starter: base | minimal | desktop | hybrid (default: base for arch, minimal otherwise)")
 	f.StringVarP(&o.Name, "name", "n", "", "OS name (default: directory name)")
 	f.StringVarP(&o.Label, "label", "l", "", "ISO volume label, <= 11 chars (default: from name)")
 	f.StringVarP(&o.Edition, "edition", "e", "", "edition tag (default: template name)")
 	f.BoolVarP(&o.Force, "force", "f", false, "allow a non-empty directory (existing files are kept)")
 	f.BoolVar(&list, "list", false, "list templates and exit")
+	for k, v := range map[string][]string{"distro": distro.IDs(), "output": spec.Outputs} {
+		v := v
+		_ = c.RegisterFlagCompletionFunc(k, func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+			return v, cobra.ShellCompDirectiveNoFileComp
+		})
+	}
 	_ = c.RegisterFlagCompletionFunc("template", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		var n []string
 		for _, t := range scaffold.Templates {
@@ -97,20 +110,10 @@ func (a *app) cmdInit() *cobra.Command {
 	return c
 }
 
-func (a *app) runTUI(listActions bool) error {
+func (a *app) runTUI() error {
 	env, err := a.getEnv()
 	if err != nil {
 		return err
-	}
-	if listActions {
-		names, err := tui.ListActions(env.Share)
-		if err != nil {
-			return err
-		}
-		for _, n := range names {
-			fmt.Println(n)
-		}
-		return nil
 	}
 	if a.setErr != nil {
 		fmt.Fprintln(os.Stderr, a.st.Yellow.Render("warning: ")+a.setErr.Error())
@@ -119,22 +122,19 @@ func (a *app) runTUI(listActions bool) error {
 }
 
 func (a *app) cmdTUI() *cobra.Command {
-	var list bool
-	c := &cobra.Command{
+	return &cobra.Command{
 		Use: "tui", Aliases: []string{"ui"}, GroupID: "project",
 		Short: "Open the interactive TUI (also: run szmelc-iso with no arguments)",
 		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return a.runTUI(list) },
+		RunE:  func(cmd *cobra.Command, args []string) error { return a.runTUI() },
 	}
-	c.Flags().BoolVar(&list, "list-actions", false, "print the make targets the TUI exposes and exit")
-	return c
 }
 
 func (a *app) cmdInfo() *cobra.Command {
 	var sizes bool
 	c := &cobra.Command{
 		Use: "info", Aliases: []string{"i", "status"}, GroupID: "project",
-		Short: "Show the project: identity, counts, paths, last ISO",
+		Short: "Show the project: identity, counts, paths, images",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env, err := a.needConfig()
@@ -149,7 +149,7 @@ func (a *app) cmdInfo() *cobra.Command {
 				return fmt.Errorf("%s", in.Error)
 			}
 			k := func(s string) string { return a.st.Key.Render(fmt.Sprintf("  %-12s", s)) }
-			fmt.Println(a.st.Title.Render(in.Name) + " " + a.st.Muted.Render(in.Edition+" · "+in.Arch+" · label "+in.Label))
+			fmt.Println(a.st.Title.Render(in.Name) + " " + a.st.Muted.Render(strings.Join([]string{in.Distro, in.Arch, strings.Join(in.Outputs, "+")}, " · ")))
 			fmt.Println()
 			fmt.Println(k("config") + in.Config)
 			if len(in.Sources) > 1 {
@@ -158,7 +158,6 @@ func (a *app) cmdInfo() *cobra.Command {
 				}
 			}
 			fmt.Println(k("project") + in.Project)
-			fmt.Println(k("toolkit") + a.st.Muted.Render(in.Share))
 			fmt.Println(k("bootmodes") + strings.Join(in.Bootmodes, ", "))
 			fmt.Println(k("packages") + fmt.Sprintf("%d repo + %d local", in.Packages, in.LocalPackages))
 			fmt.Println(k("files") + fmt.Sprintf("%d mapped", in.Files))
@@ -167,14 +166,14 @@ func (a *app) cmdInfo() *cobra.Command {
 			for _, d := range []struct {
 				n string
 				d info.Dir
-			}{{"work/", in.Work}, {"out/", in.Out}, {"profile/", in.Profile}} {
+			}{{"work/", in.Work}, {"out/", in.Out}, {".build-cache/", in.Cache}} {
 				fmt.Println(k(d.n) + dirLine(d.d, sizes))
 			}
 			if len(in.ISOs) == 0 {
-				fmt.Println(k("last ISO") + a.st.Muted.Render("none yet — szmelc-iso build"))
+				fmt.Println(k("last image") + a.st.Muted.Render("none yet — szmelc-iso build"))
 			} else {
 				i := in.ISOs[0]
-				fmt.Println(k("last ISO") + a.st.Green.Render(filepath.Base(i.Path)) + "  " + human(i.Size) + "  " + i.MTime.Format("2006-01-02 15:04"))
+				fmt.Println(k("last image") + a.st.Green.Render(filepath.Base(i.Path)) + "  " + human(i.Size) + "  " + i.MTime.Format("2006-01-02 15:04"))
 			}
 			return nil
 		},
@@ -285,6 +284,7 @@ In a config.d/ project, edits land in the file that defines the key.`,
   szmelc-iso config rm  pacman.packages nano
   szmelc-iso config add pacman.repos 'myrepo=https://repo.example.com/$arch'
   szmelc-iso config add files 'src=etc/motd dst=/etc/motd mode=0644'
+  szmelc-iso config add layers 'alpine distro=alpine mode=strata expose=apk'
   szmelc-iso config unset files[1]
   szmelc-iso config set hooks.on_build "$(cat hooks/build.sh)"
   szmelc-iso config edit os.label          # open $EDITOR at that line
@@ -339,10 +339,10 @@ In a config.d/ project, edits land in the file that defines the key.`,
 		}
 	}
 	setC := edit("set", "set <key> <value>", "Set a value (lists: comma/space separated or a TOML array)", 2)
-	unsetC := edit("unset", "unset <key>", "Remove a key or a [[files]] entry (files[N])", 1)
+	unsetC := edit("unset", "unset <key>", "Remove a key or an entry (files[N], layers[N])", 1)
 	unsetC.Args = cobra.ExactArgs(1)
-	addC := edit("add", "add <key> <value>…", "Append to a list (packages, bootmodes, repos, files)", 2)
-	rmC := edit("rm", "rm <key> <value>…", "Remove items from a list (repos by name, files by src or index)", 2)
+	addC := edit("add", "add <key> <value>…", "Append to a list (packages, services, repos, files, layers)", 2)
+	rmC := edit("rm", "rm <key> <value>…", "Remove items from a list (repos and layers by name, files by src or index)", 2)
 
 	get := &cobra.Command{
 		Use: "get <key>", Short: "Print a value (lists one item per line)", Args: cobra.ExactArgs(1), ValidArgsFunction: keyComp,
@@ -396,7 +396,12 @@ In a config.d/ project, edits land in the file that defines the key.`,
 				}
 				return a.printJSON(cfg)
 			}
-			return a.engine("merge", env.Config)
+			b, err := engine.MergeTOML(env.Config)
+			if err != nil {
+				return err
+			}
+			_, err = os.Stdout.Write(b)
+			return err
 		},
 	}
 	keys := &cobra.Command{
@@ -479,7 +484,7 @@ In a config.d/ project, edits land in the file that defines the key.`,
 		},
 	}
 	pathC := &cobra.Command{
-		Use: "path", Short: "Print the resolved config, project and toolkit paths", Args: cobra.NoArgs,
+		Use: "path", Short: "Print the resolved config, project, binary and settings paths", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env, err := a.getEnv()
 			if err != nil {
@@ -488,7 +493,7 @@ In a config.d/ project, edits land in the file that defines the key.`,
 			if a.jsonOut {
 				return a.printJSON(env)
 			}
-			fmt.Printf("config   %s\nproject  %s\ntoolkit  %s\nbinary   %s\nsettings %s\n", orNone(env.Config), orNone(env.Project), env.Share, env.Bin, a.set.Path)
+			fmt.Printf("config   %s\nproject  %s\nbinary   %s\nsettings %s\n", orNone(env.Config), orNone(env.Project), env.Bin, a.set.Path)
 			return nil
 		},
 	}
@@ -500,10 +505,15 @@ In a config.d/ project, edits land in the file that defines the key.`,
 				return err
 			}
 			out, _ := cmd.Flags().GetString("output")
-			if out != "" {
-				return a.engine("merge", env.Config, "-o", out)
+			b, err := engine.MergeTOML(env.Config)
+			if err != nil {
+				return err
 			}
-			return a.engine("merge", env.Config)
+			if out != "" {
+				return os.WriteFile(out, b, 0o644)
+			}
+			_, err = os.Stdout.Write(b)
+			return err
 		},
 	}
 	merge.Flags().StringP("output", "o", "", "write to a file instead of stdout")
@@ -518,7 +528,11 @@ In a config.d/ project, edits land in the file that defines the key.`,
 			if len(args) == 1 {
 				out = args[0]
 			}
-			return a.engine("split", env.Config, out)
+			fs, err := engine.Split(env.Config, out)
+			for _, f := range fs {
+				fmt.Println(a.st.Green.Render("✓ ") + f)
+			}
+			return err
 		},
 	}
 	c.AddCommand(get, setC, unsetC, addC, rmC, show, keys, editC, pathC, merge, split)
@@ -554,22 +568,6 @@ func (a *app) valueCompletions(key string) []string {
 		}
 	}
 	return nil
-}
-
-func (a *app) engine(args ...string) error {
-	if code := engine.Run(args); code != 0 {
-		return exitErr{code}
-	}
-	return nil
-}
-
-// cmdEngine is the low-level interface the bash pipeline uses.
-func (a *app) cmdEngine() *cobra.Command {
-	return &cobra.Command{
-		Use: "engine <cmd> <path> …", Hidden: true, DisableFlagParsing: true,
-		Short: "Low-level config engine (used by lib/*.sh; see `szmelc-iso engine help`)",
-		RunE:  func(cmd *cobra.Command, args []string) error { return a.engine(args...) },
-	}
 }
 
 // --- help & tools -------------------------------------------------------------
@@ -715,7 +713,7 @@ func (a *app) cmdDoctor() *cobra.Command {
 func (a *app) cmdDiagnose() *cobra.Command {
 	return &cobra.Command{
 		Use: "diagnose [logfile|-]", Aliases: []string{"explain", "why"}, GroupID: "help",
-		Short: "Explain a failed build log (pacman, makepkg, mkarchiso, QEMU errors)",
+		Short: "Explain a failed build log (every package manager, mkarchiso, QEMU)",
 		Example: `  szmelc-iso build 2>&1 | tee build.log; szmelc-iso diagnose build.log
   journalctl -b | szmelc-iso diagnose -`,
 		Args: cobra.MaximumNArgs(1),
@@ -808,15 +806,6 @@ func (a *app) cmdSettings() *cobra.Command {
 		},
 	})
 	return c
-}
-
-func (a *app) cmdActions() *cobra.Command {
-	return &cobra.Command{
-		Use: "actions", GroupID: "help", Hidden: true,
-		Short: "List every make target the toolkit exposes (what the TUI action menu runs)",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, args []string) error { return a.runTUI(true) },
-	}
 }
 
 var _ = time.Now

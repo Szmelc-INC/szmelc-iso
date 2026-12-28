@@ -39,7 +39,8 @@ func (e *StepError) Unwrap() error { return e.Err }
 type Runner struct {
 	Out    io.Writer   // receives every step's stdout and stderr
 	Notify func(Event) // optional progress callback
-	TmpDir string      // where step programs are written (default: $TMPDIR)
+	lock   *os.File
+	TmpDir string // where step programs are written (default: $TMPDIR)
 }
 
 // ErrMissingTools is returned (wrapped) when host tools are absent.
@@ -57,6 +58,15 @@ func (r *Runner) Run(ctx context.Context, p *Plan) error {
 		}
 		return fmt.Errorf("%w: %s (on Arch: pkexec pacman -S --needed %s)", ErrMissingTools, strings.Join(names, ", "), strings.Join(pkgs, " "))
 	}
+	if p.Lock != "" {
+		f, err := lockFile(p.Lock)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		// Steps inherit the lock: it outlives us if they do.
+		r.lock = f
+	}
 	for i, s := range p.Steps {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -70,6 +80,37 @@ func (r *Runner) Run(ctx context.Context, p *Plan) error {
 		}
 	}
 	return nil
+}
+
+// ErrBusy means another process holds the lock.
+var ErrBusy = errors.New("another build of this project is running")
+
+// Lock takes an exclusive lock on path. The kernel drops it when the process
+// ends, so a crash never leaves a stale one.
+func Lock(path string) (unlock func(), err error) {
+	f, err := lockFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+func lockFile(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	return f, nil
 }
 
 func (r *Runner) notify(e Event) {
@@ -104,9 +145,17 @@ func (r *Runner) step(ctx context.Context, p *Plan, s Step) error {
 	argv := append(NamespaceArgv(s.Where), "bash", prog.Name())
 	c := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	c.Stdout, c.Stderr = r.Out, r.Out
+	if r.lock != nil {
+		c.ExtraFiles = []*os.File{r.lock}
+	}
 	// Own process group: a cancelled build takes its whole tree down.
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
+	// PID 1 of a namespace ignores SIGTERM, so follow up with SIGKILL.
+	c.Cancel = func() error {
+		pid := c.Process.Pid
+		time.AfterFunc(1500*time.Millisecond, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+		return syscall.Kill(-pid, syscall.SIGTERM)
+	}
 	c.WaitDelay = 5 * time.Second
 	if err := c.Run(); err != nil {
 		if ctx.Err() != nil {

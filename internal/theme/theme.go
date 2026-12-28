@@ -6,9 +6,9 @@ package theme
 import (
 	"os"
 
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
-	"github.com/sernik77/szmelc-iso/internal/settings"
 )
 
 // Palette is the resolved color set.

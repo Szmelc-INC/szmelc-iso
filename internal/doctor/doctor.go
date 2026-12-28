@@ -11,12 +11,15 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"syscall"
 
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/build"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/plan"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 // Status of one check.
@@ -50,18 +53,10 @@ type tool struct {
 	required      bool
 }
 
-var tools = []tool{
-	{"mkarchiso", "archiso", "builds the ISO", true},
-	{"make", "make", "drives the build pipeline", true},
-	{"bash", "bash", "runs lib/*.sh", true},
-	{"unshare", "util-linux", "rootless build sandbox", true},
-	{"pacman", "pacman", "package manager", true},
-	{"makepkg", "pacman", "builds local packages", false},
-	{"repo-add", "pacman", "indexes the local package repo", false},
-	{"mksquashfs", "squashfs-tools", "squash / fold helpers", false},
-	{"unsquashfs", "squashfs-tools", "unsquash / fold helpers", false},
-	{"qemu-system-x86_64", "qemu-base", "`test`: boots the ISO", false},
-	{"git", "git", "version info in builds", false},
+var tools = []struct{ bin, pkg, why string }{
+	{"qemu-system-x86_64", "qemu-base", "boots images for `test` and `run`"},
+	{"podman", "podman", "builds in a container when host tools are missing"},
+	{"pkexec", "polkit", "lets `snapshot` read this whole system"},
 }
 
 // Run executes every check.
@@ -77,38 +72,39 @@ func Run(env paths.Env) Report {
 		}
 	}
 
-	for _, t := range tools {
-		p, err := exec.LookPath(t.bin)
-		switch {
-		case err == nil:
-			add(Check{"tools", t.bin, OK, p, ""})
-		case t.required:
-			add(Check{"tools", t.bin, Fail, "not found — " + t.why, "pkexec pacman -S --needed " + t.pkg})
-		default:
-			add(Check{"tools", t.bin, Warn, "not found — needed for " + t.why, "pkexec pacman -S --needed " + t.pkg})
-		}
-	}
-
-	// archiso version: rootless builds need >= 89.
-	if out, err := exec.Command("pacman", "-Q", "archiso").Output(); err == nil {
-		f := strings.Fields(string(out))
-		if len(f) == 2 {
-			v, _ := strconv.Atoi(strings.SplitN(f[1], "-", 2)[0])
-			if v >= 89 {
-				add(Check{"sandbox", "archiso version", OK, f[1] + " (rootless capable)", ""})
+	// The tools the active config needs are mandatory; without a config, the
+	// catalog shows what this host could build.
+	if p := activePlan(env); p != nil {
+		for _, t := range p.Tools {
+			if path, err := exec.LookPath(t.Name); err == nil {
+				add(Check{"tools", t.Name, OK, path, ""})
 			} else {
-				add(Check{"sandbox", "archiso version", Fail, f[1] + " — rootless builds need >= 89", "pkexec pacman -Syu archiso"})
+				add(Check{"tools", t.Name, Fail, "not found, needed by this build " + t.Why, "pkexec pacman -S --needed " + t.Pkg})
 			}
 		}
 	}
-	base := os.Getenv("ARCHISO_BASE")
-	if base == "" {
-		base = "/usr/share/archiso/configs/releng"
+	for _, d := range distro.All() {
+		c := spec.Config{OS: spec.OS{Name: "x", Arch: "x86_64"}, Build: spec.Build{Distro: d.ID, Executor: "host"}}
+		p, err := build.Compile(c, build.DefaultDirs("/nonexistent"))
+		if err != nil {
+			continue
+		}
+		var names, pkgs []string
+		for _, t := range p.Missing() {
+			names, pkgs = append(names, t.Name), append(pkgs, t.Pkg)
+		}
+		if len(names) == 0 {
+			add(Check{"can build", d.ID, OK, d.Name, ""})
+		} else {
+			add(Check{"can build", d.ID, Info, "needs " + strings.Join(names, ", "), "pkexec pacman -S --needed " + strings.Join(pkgs, " ")})
+		}
 	}
-	if _, err := os.Stat(filepath.Join(base, "profiledef.sh")); err == nil {
-		add(Check{"sandbox", "releng profile", OK, base, ""})
-	} else {
-		add(Check{"sandbox", "releng profile", Fail, base + " missing", "pkexec pacman -S archiso"})
+	for _, t := range tools {
+		if p, err := exec.LookPath(t.bin); err == nil {
+			add(Check{"optional", t.bin, OK, p, ""})
+		} else {
+			add(Check{"optional", t.bin, Warn, "not found: " + t.why, "pkexec pacman -S --needed " + t.pkg})
+		}
 	}
 
 	// user namespaces + sub-ids.
@@ -124,7 +120,7 @@ func Run(env paths.Env) Report {
 			if hasSubID(f, u.Username, u.Uid) {
 				add(Check{"sandbox", filepath.Base(f), OK, "range for " + u.Username, ""})
 			} else {
-				add(Check{"sandbox", filepath.Base(f), Fail, "no range for " + u.Username + " — rootless mkarchiso cannot map IDs",
+				add(Check{"sandbox", filepath.Base(f), Fail, "no range for " + u.Username + " — builds cannot map file owners",
 					fmt.Sprintf("pkexec usermod --add-subuids 100000-165535 --add-subgids 100000-165535 %s", u.Username)})
 			}
 		}
@@ -168,10 +164,6 @@ func Run(env paths.Env) Report {
 		}
 	}
 
-	// toolkit + config.
-	if env.Share != "" {
-		add(Check{"project", "toolkit", OK, env.Share, ""})
-	}
 	if env.Config == "" {
 		add(Check{"project", "config", Info, "no config found from here", "szmelc-iso init <dir>   (or pass -C <project>)"})
 	} else {
@@ -217,4 +209,19 @@ func hasSubID(file, name, uid string) bool {
 		}
 	}
 	return false
+}
+
+func activePlan(env paths.Env) *plan.Plan {
+	if env.Config == "" {
+		return nil
+	}
+	c, _, err := engine.Load(env.Config)
+	if err != nil {
+		return nil
+	}
+	p, err := build.Compile(c, build.DefaultDirs(env.Project))
+	if err != nil {
+		return nil
+	}
+	return p
 }

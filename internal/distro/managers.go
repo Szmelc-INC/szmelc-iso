@@ -2,10 +2,12 @@ package distro
 
 import (
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"strings"
 
-	"github.com/sernik77/szmelc-iso/internal/plan"
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/plan"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 var q = plan.Quote
@@ -24,6 +26,11 @@ func (r Request) repoList() []spec.Repo {
 	return out
 }
 
+// signingKeys makes the distribution's signing keys a requirement of the plan.
+func signingKeys(r Request, pkg string) plan.Tool {
+	return plan.Tool{Name: r.D.ID + " signing keys", Pkg: pkg, File: r.expand(r.D.Keys)}
+}
+
 // needKeys fails with a clear message when the signing keys are not on the host.
 func needKeys(glob, pkg string) string {
 	return fmt.Sprintf("compgen -G %s >/dev/null || { echo %s >&2; exit 1; }\n", q(glob),
@@ -39,7 +46,7 @@ func (apk) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var repos, untrusted strings.Builder
+	var repos strings.Builder
 	keys := ""
 	for _, x := range r.repoList() {
 		repos.WriteString(x.Server + "\n")
@@ -47,12 +54,8 @@ func (apk) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 			keys += fmt.Sprintf("cp %s \"$R/etc/apk/keys/\"\n", q(r.keyPath(x.Key)))
 		}
 		if x.Sig == "never" {
-			untrusted.WriteString(" --allow-untrusted")
+			return nil, nil, fmt.Errorf("repository %q: apk can only switch signature checks off for all repositories at once; give it a key instead of sig = \"never\"", x.Name)
 		}
-	}
-	flags := ""
-	if untrusted.Len() > 0 {
-		flags = " --allow-untrusted"
 	}
 	script := needKeys(r.D.Keys, "distribution-gpg-keys") + fmt.Sprintf(`R=%s
 mkdir -p "$R/etc/apk/keys" "$R/var/cache/apk" %s
@@ -60,11 +63,11 @@ cp %s "$R/etc/apk/keys/"
 %scp %s "$R/etc/apk/repositories"
 prepare_root "$R"
 apk --root "$R" --arch %s --initdb --keys-dir "$R/etc/apk/keys" --repositories-file "$R/etc/apk/repositories" \
-  --cache-dir %s --no-progress%s add %s
-`, q(r.Root), q(r.Cache+"/apk"), r.D.Keys, keys, q(r.Stage+"/apk-repositories"), arch, q(r.Cache+"/apk"), flags, plan.QuoteAll(r.packages()))
+  --cache-dir %s --no-progress add %s
+`, q(r.Root), q(r.Cache+"/apk"), r.D.Keys, keys, q(r.Stage+"/apk-repositories"), arch, q(r.Cache+"/apk"), plan.QuoteAll(r.packages()))
 	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with apk", plan.NS, script,
 			plan.File{Path: r.Stage + "/apk-repositories", Mode: 0o644, Data: repos.String()})},
-		[]plan.Tool{{Name: "apk", Pkg: "apk-tools"}}, nil
+		[]plan.Tool{{Name: "apk", Pkg: "apk-tools"}, signingKeys(r, "distribution-gpg-keys")}, nil
 }
 
 // --- dnf (Fedora, RHEL family) ------------------------------------------------
@@ -100,7 +103,7 @@ rm -f "$R/etc/kernel/install.conf"
 	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with dnf", plan.NS, script,
 			plan.File{Path: r.Stage + "/yum.repos.d/szmelc.repo", Mode: 0o644, Data: conf},
 			plan.File{Path: r.Stage + "/rpm-home/.rpmmacros", Mode: 0o644, Data: "%_dbpath /usr/lib/sysimage/rpm\n"})},
-		[]plan.Tool{{Name: "dnf", Pkg: "dnf"}}, nil
+		[]plan.Tool{{Name: "dnf", Pkg: "dnf"}, signingKeys(r, "distribution-gpg-keys")}, nil
 }
 
 func rpmRepoFile(r Request) string {
@@ -115,7 +118,12 @@ func rpmRepoFile(r Request) string {
 		case x.Sig == "never":
 			b.WriteString("gpgcheck=0\n")
 		case key != "":
-			fmt.Fprintf(&b, "gpgcheck=1\ngpgkey=file://%s\n", key)
+			// dnf takes a list of files here, not a pattern.
+			files, _ := filepath.Glob(key)
+			if len(files) == 0 {
+				files = []string{key}
+			}
+			fmt.Fprintf(&b, "gpgcheck=1\ngpgkey=file://%s\n", strings.Join(files, "\n       file://"))
 		default:
 			b.WriteString("gpgcheck=1\n")
 		}
@@ -126,36 +134,29 @@ func rpmRepoFile(r Request) string {
 
 // --- zypper (openSUSE) --------------------------------------------------------
 
+// zypper is what the finished system uses. The root itself is bootstrapped
+// with dnf: libzypp cannot verify signatures against the keyring of a fresh
+// foreign root, and dnf reads the same repositories with the same keys.
 type zypper struct{}
 
 func (zypper) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
-	if _, err := r.D.ArchName(r.Arch); err != nil {
+	steps, tools, err := dnf{}.Bootstrap(r)
+	if err != nil {
 		return nil, nil, err
 	}
-	var add strings.Builder
+	script := fmt.Sprintf("R=%s\nmkdir -p \"$R/etc/zypp/repos.d\"\n", q(r.Root))
+	st := r.step("zypp", "Register the repositories with zypper", plan.NS, "")
 	for _, x := range r.repoList() {
-		chk := ""
+		f := fmt.Sprintf("%s/zypp-%s.repo", r.Stage, x.Name)
+		data := fmt.Sprintf("[%s]\nname=%s\nenabled=1\nautorefresh=1\nbaseurl=%s\n", x.Name, x.Name, x.Server)
 		if x.Sig == "never" {
-			chk = "--no-gpgcheck "
+			data += "gpgcheck=0\n"
 		}
-		if x.Key != "" {
-			fmt.Fprintf(&add, "rpm --root \"$R\" --import %s\n", q(r.keyPath(x.Key)))
-		}
-		fmt.Fprintf(&add, "zypper -n --root \"$R\" addrepo %s%s %s\n", chk, q(x.Server), q(x.Name))
+		st.Files = append(st.Files, plan.File{Path: f, Mode: 0o644, Data: data})
+		script += fmt.Sprintf("install -m644 %s \"$R/etc/zypp/repos.d/%s.repo\"\n", q(f), x.Name)
 	}
-	script := needKeys(r.D.Keys, "distribution-gpg-keys") + fmt.Sprintf(`R=%s
-export HOME=%s
-mkdir -p "$R/usr/lib/sysimage/rpm" "$R/var/lib" "$HOME" %s
-ln -sfn ../../usr/lib/sysimage/rpm "$R/var/lib/rpm"
-prepare_root "$R"
-rpm --root "$R" --initdb
-for k in %s; do rpm --root "$R" --import "$k" || true; done
-%szypper -n --root "$R" --cache-dir %s refresh
-zypper -n --root "$R" --cache-dir %s install --no-recommends --auto-agree-with-licenses %s
-`, q(r.Root), q(r.Stage+"/rpm-home"), q(r.Cache+"/zypper"), r.D.Keys, add.String(), q(r.Cache+"/zypper"), q(r.Cache+"/zypper"), plan.QuoteAll(r.packages()))
-	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with zypper", plan.NS, script,
-			plan.File{Path: r.Stage + "/rpm-home/.rpmmacros", Mode: 0o644, Data: "%_dbpath /usr/lib/sysimage/rpm\n"})},
-		[]plan.Tool{{Name: "zypper", Pkg: "zypper"}, {Name: "rpm", Pkg: "rpm-tools"}}, nil
+	st.Script = script
+	return append(steps, st), tools, nil
 }
 
 // --- apt (Debian, Ubuntu) -------------------------------------------------------
@@ -243,7 +244,7 @@ rm -rf "$R"/var/lib/apt/lists/*
 			r.step("install", "Install packages with apt-get", plan.Chroot, inst),
 			r.step("cache", "Keep downloaded packages for the next build", plan.NS, save),
 		},
-		[]plan.Tool{{Name: "debootstrap", Pkg: "debootstrap"}}, nil
+		[]plan.Tool{{Name: "debootstrap", Pkg: "debootstrap"}, signingKeys(r, map[bool]string{true: "ubuntu-keyring", false: "debian-archive-keyring"}[r.D.ID == "ubuntu"])}, nil
 }
 
 // --- pacman (Arch as a plain root: layers, tarballs, containers) ------------------
@@ -304,15 +305,28 @@ func (xbps) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 		}
 		repos.WriteString(" --repository=" + q(s))
 	}
-	script := fmt.Sprintf(`R=%s
-[ -d /var/db/xbps/keys ] || { echo 'signing keys not found: /var/db/xbps/keys (install xbps)' >&2; exit 1; }
-mkdir -p "$R/var/db/xbps/keys" %s
-cp /var/db/xbps/keys/* "$R/var/db/xbps/keys/"
+	// Few hosts have xbps installed; Void publishes static binaries of it,
+	// together with the repository keys, for exactly this purpose.
+	script := fmt.Sprintf(`R=%s; S=%s; C=%s
+mkdir -p "$R/var/db/xbps/keys" "$C" "$S"
+if command -v xbps-install >/dev/null && [ -d /var/db/xbps/keys ]; then
+  X=xbps-install; cp /var/db/xbps/keys/* "$R/var/db/xbps/keys/"
+else
+  curl -fsSL --proto '=https' %s/static/xbps-static-latest.%s-musl.tar.xz | tar -xJ -C "$S"
+  X=$S/usr/bin/xbps-install.static; cp "$S"/var/db/xbps/keys/* "$R/var/db/xbps/keys/"
+fi
 prepare_root "$R"
-XBPS_ARCH=%s xbps-install -Sy -r "$R" -c %s%s %s
-`, q(r.Root), q(r.Cache+"/xbps"), arch, q(r.Cache+"/xbps"), repos.String(), plan.QuoteAll(r.packages()))
+XBPS_ARCH=%s "$X" -Sy -r "$R" -c "$C"%s %s
+`, q(r.Root), q(r.Stage+"/xbps"), q(r.Cache+"/xbps"), q(r.D.Mirror), hostMachine(), arch, repos.String(), plan.QuoteAll(r.packages()))
 	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with xbps", plan.NS, script)},
-		[]plan.Tool{{Name: "xbps-install", Pkg: "xbps (AUR)"}}, nil
+		[]plan.Tool{{Name: "curl", Pkg: "curl"}, {Name: "tar", Pkg: "tar"}}, nil
+}
+
+func hostMachine() string {
+	if runtime.GOARCH == "arm64" {
+		return "aarch64"
+	}
+	return "x86_64"
 }
 
 // --- custom ([distros.<id>]) --------------------------------------------------------
@@ -335,7 +349,7 @@ func (custom) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 	}
 	env := map[string]string{"ROOT": r.Root, "ARCH": r.Arch, "RELEASE": r.Release, "MIRROR": r.Mirror,
 		"PACKAGES": strings.Join(r.packages(), " "), "STAGE": r.Stage, "CACHE": r.Cache + "/" + r.D.ID, "PROJECT": r.Project}
-	b := r.step("bootstrap", "Bootstrap "+r.D.ID+" (custom)", plan.NS, "mkdir -p \"$ROOT\" \"$CACHE\"\n"+c.Bootstrap)
+	b := r.step("bootstrap", "Bootstrap "+r.D.ID+" (custom)", plan.NS, "mkdir -p \"$ROOT\" \"$STAGE\" \"$CACHE\"\n"+c.Bootstrap)
 	b.Env = env
 	steps := []plan.Step{b}
 	if strings.TrimSpace(c.Install) != "" {

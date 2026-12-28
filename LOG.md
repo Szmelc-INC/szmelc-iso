@@ -1,4 +1,7 @@
-# Build log / project status
+# Log
+
+> Development history of version 1 (bash + make). Version 2 replaced that build
+> layer; see DESIGN.md for the current architecture.
 
 ## Phase 1 — core pipeline
 

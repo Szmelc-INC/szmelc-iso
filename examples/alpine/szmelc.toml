@@ -1,0 +1,16 @@
+# Alpine as ISO, bootable disk and container from one config.
+# Build:  szmelc-iso -C examples/alpine build --test
+
+[os]
+name  = "Alpine Example"
+label = "ALPINE_EX"
+arch  = "x86_64"
+
+[build]
+distro = "alpine"
+outputs   = ["iso", "disk", "oci"]
+disk_size = "2G"
+
+[software]
+packages = ["linux-virt", "openssh", "htop"]
+services = ["sshd"]

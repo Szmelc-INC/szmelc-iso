@@ -1,20 +1,17 @@
 # {{.Name}}
 
-A custom Arch Linux live ISO, built with [szmelc-iso](https://github.com/sernik77/szmelc-iso).
+A {{.DistroName}} image, built with [szmelc-iso](https://github.com/Szmelc-INC/szmelc-iso).
 
 ```sh
-szmelc-iso            # open the TUI here (menu, editors, build, docs)
-szmelc-iso validate   # check the config
-szmelc-iso build      # build the ISO into out/
-szmelc-iso test       # boot it headless in QEMU
+szmelc-iso                 # TUI
+szmelc-iso build --test    # build, then boot it in QEMU
+szmelc-iso run             # use it in a window
 ```
 
-| Path            | What                                                        |
-|-----------------|-------------------------------------------------------------|
-| `szmelc.toml`   | the config — the single source of truth                     |
-| `overlay/`      | files copied into the ISO (map them in `[[files]]`)         |
-| `pkgbuilds/`    | local packages: `pkgbuilds/<name>/PKGBUILD`                 |
-| `hooks/`        | build-stage shell scripts referenced from `[hooks]`         |
-| `work/`, `out/` | build scratch and finished ISOs (git-ignored)               |
-
-Help: `szmelc-iso docs` (or `?` / `F1` inside the TUI).
+| Path | What |
+|------|------|
+| `szmelc.toml` | the config |
+| `overlay/` | files mapped into the image by `[[files]]` |
+| `hooks/` | hook scripts |
+| `pkgbuilds/` | local packages (Arch) |
+| `out/` | finished images |

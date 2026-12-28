@@ -1,0 +1,2 @@
+# Marks this directory as a szmelc-iso project root (overlay/, pkgbuilds/,
+# hooks/, work/, out/ live here). Safe to commit; the content is ignored.

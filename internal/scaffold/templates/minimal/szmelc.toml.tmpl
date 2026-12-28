@@ -12,5 +12,9 @@ edition   = "{{.Edition}}"
 arch      = "x86_64"
 bootmodes = ["bios.syslinux", "uefi.systemd-boot"]
 
+[build]
+distro  = "arch"
+outputs = {{.Outputs}}
+
 [pacman]
 packages = ["base", "linux", "linux-firmware"]

@@ -1,0 +1,30 @@
+# {{.Name}} — {{.DistroName}} image, built by szmelc-iso.
+# Every key: `szmelc-iso config keys` · manual: `szmelc-iso docs config`
+
+[os]
+name    = "{{.Name}}"
+label   = "{{.Label}}"        # volume label, <= 11 chars
+edition = "{{.Edition}}"
+arch    = "x86_64"
+
+[build]
+distro  = "{{.Distro}}"
+{{- if .Release}}
+release = "{{.Release}}"
+{{- end}}
+outputs = {{.Outputs}}
+
+[software]
+packages = {{.Packages}}
+services = {{.Services}}
+
+# Files from ./overlay/ (a file or a whole directory):
+# [[files]]
+# src  = "etc/motd"
+# dst  = "/etc/motd"
+# mode = "0644"
+
+[hooks]
+on_first_boot = '''
+  echo "welcome to $OS_NAME" > /etc/motd
+'''

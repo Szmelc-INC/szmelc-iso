@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sernik77/szmelc-iso/internal/settings"
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
 )
 
 func TestSplitArgs(t *testing.T) {

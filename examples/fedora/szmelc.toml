@@ -1,0 +1,18 @@
+# Fedora through dnf, with a passwordless live user.
+# Build:  szmelc-iso -C examples/fedora build --test
+
+[os]
+name  = "Fedora Example"
+label = "FEDORA_EX"
+arch  = "x86_64"
+
+[build]
+distro = "fedora"
+
+[software]
+packages = ["htop", "sudo"]
+services = ["NetworkManager"]
+
+[live]
+user      = "live"
+autologin = true

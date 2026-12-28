@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=szmelc-iso
+GenericName=System image builder
+Comment=Build ISO, disk and container images of any Linux distribution
+Exec=szmelc-iso
+Icon=szmelc-iso
+Terminal=true
+Categories=System;Development;X-Szmelc;
+Keywords=iso;live;arch;archiso;distro;image;remaster;

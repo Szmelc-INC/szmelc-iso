@@ -1,0 +1,15 @@
+# Debian through debootstrap and APT.
+# Build:  szmelc-iso -C examples/debian build --test
+
+[os]
+name  = "Debian Example"
+label = "DEBIAN_EX"
+arch  = "x86_64"
+
+[build]
+distro = "debian"
+release = "trixie"
+
+[software]
+packages = ["network-manager", "htop"]
+services = ["NetworkManager"]

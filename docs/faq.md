@@ -1,41 +1,26 @@
 # FAQ
 
-> Short answers to the questions people actually ask.
+> Short answers.
 
-**Do I need root?**
-No. Builds are rootless (archiso >= 89 + user namespaces). The only thing
-that may want your password is `makepkg -s` installing missing makedepends.
+**Does it need root?** No. Builds run as root of a private user namespace. The
+one exception is `snapshot` of `/`, which must read files only root can read.
 
-**Is the ISO bit-for-bit reproducible?**
-No — *repeatable*: the same config and the same package versions give the
-same system. Package mirrors move, so pin versions with your own repo if you
-need stronger guarantees.
+**Can it damage my system?** Build steps write to the project directory only.
+Hooks are your own shell: `on_build` runs on your machine.
 
-**Why TOML?**
-Comments, a strict spec, clean table merging, and `'''…'''` strings that hold
-shell scripts without escaping.
+**Where does everything go?** `out/` has the images, `work/` scratch (deleted at
+the start of every build), `.build-cache/` downloads.
 
-**Will the TUI or `config set` destroy my comments?**
-No. Edits patch the text in place and are verified by re-parsing; if anything
-else would change, nothing is written.
+**How do I free the space?** `szmelc-iso clean`, with `--cache` for downloads
+and `--out` for images.
 
-**Can I still use plain `make`?**
-Yes: `make -C /usr/share/szmelc-iso build CONFIG=$PWD/szmelc.toml`. The CLI
-adds config discovery, diagnoses and the TUI on top of the same targets.
+**Why is the second build so much faster?** Packages are cached.
 
-**Where does the ISO go?**
-`out/` in your project. `szmelc-iso info` shows the newest one.
+**Is the result bit-for-bit reproducible?** No. The same config and the same
+mirror state give the same system, not the same bytes.
 
-**Why does every build start from scratch?**
-mkarchiso skips stages it thinks are done; with a changed config that would
-silently ignore your edits. A clean `work/` is the price of correctness.
+**Can I use it on another distribution than Arch?** Yes, as long as the tools
+exist there; otherwise install podman and let the build run in a container.
 
-**How big will it be?**
-A base CLI ISO is ~1.2 GB; desktops 2–3 GB. Most of it is `linux-firmware`.
-
-**Other architectures?**
-archiso's releng profile builds x86_64 only.
-
-**Can I use archiso's own profile features (pacman hooks, airootfs tweaks)?**
-Yes — anything under `overlay/` lands in `airootfs/`; `szmelc-iso profile`
-shows the generated profile so you can see what archiso receives.
+**What is the password?** None: root logs in on the console. Do not expose a
+live system's SSH with password logins enabled.

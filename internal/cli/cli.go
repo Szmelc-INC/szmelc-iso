@@ -14,12 +14,11 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
-	"github.com/sernik77/szmelc-iso/internal/diagnose"
-	"github.com/sernik77/szmelc-iso/internal/paths"
-	"github.com/sernik77/szmelc-iso/internal/runner"
-	"github.com/sernik77/szmelc-iso/internal/settings"
-	"github.com/sernik77/szmelc-iso/internal/shellx"
-	"github.com/sernik77/szmelc-iso/internal/theme"
+	"github.com/Szmelc-INC/szmelc-iso/internal/diagnose"
+	"github.com/Szmelc-INC/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
+	"github.com/Szmelc-INC/szmelc-iso/internal/shellx"
+	"github.com/Szmelc-INC/szmelc-iso/internal/theme"
 )
 
 // Version is set by main (ldflags).
@@ -31,8 +30,8 @@ type exitErr struct{ code int }
 func (e exitErr) Error() string { return fmt.Sprintf("exit %d", e.code) }
 
 type app struct {
-	configFlag, projectFlag, shareFlag string
-	noColor, jsonOut, yes              bool
+	configFlag, projectFlag string
+	noColor, jsonOut, yes   bool
 
 	set      *settings.Settings
 	setErr   error
@@ -52,10 +51,10 @@ func (a *app) init() {
 	a.st = theme.New(theme.FromSettings(a.set.Theme))
 }
 
-// getEnv resolves share/config/project once.
+// getEnv resolves config and project once.
 func (a *app) getEnv() (paths.Env, error) {
 	if !a.resolved {
-		a.env, a.envErr = paths.Resolve(a.shareFlag, a.configFlag, a.projectFlag, a.set.DefaultProject)
+		a.env, a.envErr = paths.Resolve(a.configFlag, a.projectFlag, a.set.DefaultProject)
 		a.resolved = true
 		if a.envErr == nil && a.env.Project != "" {
 			os.Setenv("SZMELC_PROJECT", a.env.Project)
@@ -83,30 +82,6 @@ func (a *app) printJSON(v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
-}
-
-// runMake runs a make target in the foreground and explains failures.
-func (a *app) runMake(target string, vars ...string) error {
-	env, err := a.needConfig()
-	if err != nil {
-		return err
-	}
-	if a.set.QemuMemory != "" && os.Getenv("QEMU_MEM") == "" {
-		os.Setenv("QEMU_MEM", a.set.QemuMemory)
-	}
-	c := runner.Make(env, target, vars...)
-	if !a.color {
-		c.Env = append(c.Env, "NO_COLOR=1")
-	}
-	code, tail, serr := runner.Foreground(c, 400)
-	if serr != nil {
-		return fmt.Errorf("cannot run make: %w (is `make` installed?)", serr)
-	}
-	if code != 0 {
-		a.explain(code, tail)
-		return exitErr{code}
-	}
-	return nil
 }
 
 // explain prints diagnoses for a failed run.
@@ -249,7 +224,7 @@ func (a *app) expandAlias(root *cobra.Command, args []string) []string {
 	// first non-flag word
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") {
-		if (args[i] == "-c" || args[i] == "--config" || args[i] == "-C" || args[i] == "--project" || args[i] == "--share") && i+1 < len(args) {
+		if (args[i] == "-c" || args[i] == "--config" || args[i] == "-C" || args[i] == "--project") && i+1 < len(args) {
 			i++
 		}
 		i++
@@ -275,16 +250,18 @@ func SplitArgs(s string) []string { return shellx.SplitArgs(s) }
 func (a *app) rootCmd() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "szmelc-iso",
-		Short: "Build custom Arch Linux live ISOs from one TOML config",
-		Long: a.st.Title.Render("szmelc-iso") + "  " + a.st.Silver.Render("config-driven archiso toolkit") + `
+		Short: "Build operating system images of any distribution from one TOML config",
+		Long: a.st.Title.Render("szmelc-iso") + "  " + a.st.Silver.Render("operating system image builder") + `
 
-One TOML config → one command → a bootable, repeatable Arch ISO.
+One TOML config → one command → bootable ISO, disk, container or root tarball.
+Arch (mkarchiso + pacman) by default; NixOS, Alpine, Fedora, RHEL clones, Debian,
+Ubuntu, openSUSE, Void, your own definitions, and hybrids of them.
 Run without arguments in a terminal to open the TUI.`,
 		Example: `  # start a new distro and open it in the TUI
   szmelc-iso init my-distro && cd my-distro && szmelc-iso
 
   # scriptable, no prompts
-  szmelc-iso config add pacman.packages htop
+  szmelc-iso config add software.packages htop
   szmelc-iso validate && szmelc-iso build --test`,
 		Version:       Version,
 		SilenceUsage:  true,
@@ -292,7 +269,7 @@ Run without arguments in a terminal to open the TUI.`,
 		Args:          cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd()) {
-				return a.runTUI(false)
+				return a.runTUI()
 			}
 			return cmd.Help()
 		},
@@ -302,7 +279,6 @@ Run without arguments in a terminal to open the TUI.`,
 	pf := root.PersistentFlags()
 	pf.StringVarP(&a.configFlag, "config", "c", "", "config file or config.d/ dir (default: nearest szmelc.toml / config.d/)")
 	pf.StringVarP(&a.projectFlag, "project", "C", "", "project directory (holds szmelc.toml, overlay/, pkgbuilds/, out/)")
-	pf.StringVar(&a.shareFlag, "share", "", "toolkit directory (Makefile + lib/); auto-detected")
 	pf.BoolVar(&a.noColor, "no-color", false, "disable colors (also: NO_COLOR=1)")
 	pf.BoolVar(&a.jsonOut, "json", false, "machine-readable JSON output where supported")
 

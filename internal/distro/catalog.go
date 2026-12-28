@@ -1,6 +1,6 @@
 package distro
 
-import "github.com/sernik77/szmelc-iso/internal/spec"
+import "github.com/Szmelc-INC/szmelc-iso/internal/spec"
 
 const keyDir = "/usr/share/distribution-gpg-keys/"
 
@@ -45,7 +45,7 @@ var catalog = []Distro{
 	{ID: "centos", Name: "CentOS Stream", Family: "dnf", Release: "10-stream", Releases: "9-stream, 10-stream", Init: Systemd,
 		Mirror: "https://mirror.stream.centos.org", Arches: both,
 		Base: append([]string{"centos-stream-release"}, elBase...), Kernel: []string{"kernel-core", "kernel-modules"}, KernelRe: "kernel",
-		Keys: keyDir + "centos/RPM-GPG-KEY-CentOS-Official*", Repos: elRepos, Cmdline: []string{"selinux=0"}},
+		Keys: keyDir + "centos/RPM-GPG-KEY-CentOS-Official-SHA256", Repos: elRepos, Cmdline: []string{"selinux=0"}},
 	{ID: "debian", Name: "Debian", Family: "apt", Release: "trixie", Releases: "bookworm, trixie, forky, sid", Init: Systemd,
 		Mirror: "https://deb.debian.org/debian", Arches: debArches,
 		Base:   []string{"systemd-sysv", "dbus", "udev", "kmod", "iproute2", "ifupdown", "isc-dhcp-client", "ca-certificates"},
@@ -60,16 +60,15 @@ var catalog = []Distro{
 		Repos: []spec.Repo{{Name: "ubuntu", Server: "{mirror}", Suite: "{release}", Components: []string{"main", "restricted", "universe", "multiverse"}}}},
 	{ID: "opensuse", Name: "openSUSE Tumbleweed", Family: "zypper", Release: "tumbleweed", Releases: "tumbleweed", Init: Systemd,
 		Mirror: "https://download.opensuse.org", Arches: map[string]string{"x86_64": "x86_64"},
-		Base:   []string{"openSUSE-release", "bash", "coreutils", "systemd", "udev", "util-linux-systemd", "shadow", "zypper", "NetworkManager", "iproute2", "kbd"},
+		Base:   []string{"openSUSE-release", "bash", "coreutils", "systemd", "udev", "util-linux-systemd", "shadow", "zypper", "rpm", "NetworkManager", "iproute2", "kbd"},
 		Kernel: []string{"kernel-default-base"}, KernelRe: "kernel",
-		Keys:    keyDir + "opensuse/*",
+		Keys:    keyDir + "opensuse/RPM-GPG-KEY-openSUSE-Tumbleweed",
 		Repos:   []spec.Repo{{Name: "oss", Server: "{mirror}/tumbleweed/repo/oss/"}},
 		Cmdline: []string{"selinux=0"}},
 	{ID: "void", Name: "Void Linux", Family: "xbps", Release: "current", Releases: "current", Init: Runit,
 		Mirror: "https://repo-default.voidlinux.org", Arches: both,
 		Base: []string{"base-system"}, Kernel: []string{"linux"}, KernelRe: "linux",
-		Repos: []spec.Repo{{Name: "main", Server: "{mirror}/current"}},
-		Note:  "needs the xbps tools on the host (AUR: xbps)"},
+		Repos: []spec.Repo{{Name: "main", Server: "{mirror}/current"}}},
 }
 
 var elRepos = []spec.Repo{

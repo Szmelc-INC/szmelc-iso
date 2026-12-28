@@ -1,47 +1,22 @@
-# SzmelcISO manual
+# szmelc-iso manual
 
-> One TOML config → one command → a bootable, repeatable Arch Linux live ISO.
+> One readable config, any Linux: bootable ISO, disk, container or root tarball.
 
-szmelc-iso is a thin, honest layer over Arch's own `mkarchiso`. You describe
-your distro in `szmelc.toml` (name, packages, files, hooks); szmelc-iso turns
-that into an archiso profile, builds local packages, runs your hooks and calls
-`mkarchiso` — **rootless**, no sudo.
+szmelc-iso turns a `szmelc.toml` into system images. Arch with mkarchiso and
+pacman is the default. NixOS, Alpine, Fedora, AlmaLinux, Rocky, CentOS Stream,
+Debian, Ubuntu, openSUSE and Void are built with their own package managers,
+running natively on your machine and without root. Systems can be mixed.
 
-## Where to start
-
-| You want to…                         | Read                                    |
-|--------------------------------------|-----------------------------------------|
-| build your first ISO in 5 minutes    | `szmelc-iso docs quickstart`            |
-| install szmelc-iso / check the host  | `szmelc-iso docs install`               |
-| drive everything from the keyboard   | `szmelc-iso docs tui`                   |
-| script it                            | `szmelc-iso docs cli`                   |
-| know every config key                | `szmelc-iso docs config`                |
-| split a config into many files       | `szmelc-iso docs merge`                 |
-| ship your own files / packages       | `files`, `local-packages`               |
-| run code during the build            | `szmelc-iso docs hooks`                 |
-| fix a failed build                   | `szmelc-iso docs troubleshooting`       |
-| copy a working example               | `szmelc-iso docs recipes`               |
-
-## The three directories
-
-- **toolkit** — szmelc-iso's own Makefile and `lib/*.sh`
-  (`/usr/share/szmelc-iso` when installed). You never edit it.
-- **project** — your distro: `szmelc.toml`, `overlay/`, `pkgbuilds/`,
-  `hooks/`, and the build outputs `work/` and `out/`.
-- **config** — `szmelc.toml`, or a `config.d/` directory of TOML files that
-  are merged together.
-
-`szmelc-iso config path` prints all three.
-
-## The loop
-
-```sh
-szmelc-iso init my-distro && cd my-distro
-szmelc-iso                 # TUI: edit, validate, build, test, read docs
-# or, scripted:
-szmelc-iso config add pacman.packages htop
-szmelc-iso validate && szmelc-iso build --test
-```
-
-Every TUI action is a CLI command (the TUI's command bar literally runs them),
-so whatever you click you can also script.
+| Read | When |
+|------|------|
+| `quickstart` | you want an image in five minutes |
+| `distros` | which systems, releases and architectures work |
+| `outputs` | ISO, disk, container, tarball |
+| `hybrids` | one image out of several distributions |
+| `snapshot` | an image of an installed system |
+| `installer` | putting the live system on a disk |
+| `custom-distros` | a system szmelc-iso does not know |
+| `repos` | extra repositories and signing keys |
+| `config` | every key |
+| `cli`, `tui` | the two front-ends |
+| `troubleshooting` | something failed |

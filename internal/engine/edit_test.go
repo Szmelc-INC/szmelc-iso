@@ -1,9 +1,7 @@
 package engine
 
 import (
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -290,49 +288,100 @@ func TestDropPath(t *testing.T) {
 	}
 }
 
-// mkarchiso sources profiledef.sh as bash: hostile values must come back
-// verbatim and must not execute.
-func TestProfiledefIsShellSafe(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip("no bash")
+// Editing one repository must not lose fields the edit did not mention.
+func TestRepoFieldsSurviveEdits(t *testing.T) {
+	p := writeCfg(t, `[os]
+name = "x"
+arch = "x86_64"
+[software]
+repos = [ { name = "a", server = "https://a", suite = "s", components = ["c", "d"], key = "k.asc", sig = "optional" } ]
+`)
+	mustEdit(t, p, "add", "software.repos", "b=https://b key=b.asc")
+	c, _, err := Load(p)
+	if err != nil || len(c.Software.Repos) != 2 {
+		t.Fatalf("%v %+v", err, c.Software.Repos)
 	}
-	dir := t.TempDir()
-	marker := filepath.Join(dir, "pwned")
-	name := `My "OS" $(touch ` + marker + `) ` + "`touch " + marker + "` 'q'"
-	cfg := filepath.Join(dir, "szmelc.toml")
-	body := "[os]\nname = " + QuoteTOML(name) + "\nlabel = \"X\"\narch = \"x86_64\"\n" +
-		"[[files]]\nsrc = \"a\"\ndst = " + QuoteTOML("/opt/$(touch "+marker+")") + "\nmode = \"0644\"\n"
-	os.WriteFile(cfg, []byte(body), 0o644)
-	cfgMap, files, err := resolveConfig(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := captureStdout(t, func() { _ = emitProfiledef(cfgMap, files) })
-	pd := filepath.Join(dir, "profiledef.sh")
-	os.WriteFile(pd, []byte(out), 0o644)
-	got, err := exec.Command("bash", "-c", `declare -A file_permissions; source "$1"; printf '%s\n' "$iso_publisher"; for k in "${!file_permissions[@]}"; do printf '%s\n' "$k"; done`, "_", pd).CombinedOutput()
-	if err != nil {
-		t.Fatalf("sourcing failed: %v\n%s\n%s", err, got, out)
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("a config value executed while sourcing profiledef.sh")
-	}
-	if !strings.Contains(string(got), name+" <https://szmelc.com>") {
-		t.Errorf("iso_publisher mangled: %s", got)
-	}
-	if !strings.Contains(string(got), "/opt/$(touch "+marker+")") {
-		t.Errorf("file_permissions key mangled: %s", got)
+	a := c.Software.Repos[0]
+	if a.Suite != "s" || len(a.Components) != 2 || a.Key != "k.asc" || a.Sig != "optional" {
+		t.Errorf("lost fields: %+v", a)
 	}
 }
 
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	r, w, _ := os.Pipe()
-	old := os.Stdout
-	os.Stdout = w
-	fn()
-	w.Close()
-	os.Stdout = old
-	b, _ := io.ReadAll(r)
-	return string(b)
+func TestLayersAddSetRemove(t *testing.T) {
+	p := writeCfg(t, "[os]\nname = \"x\"\narch = \"x86_64\"\n")
+	mustEdit(t, p, "add", "layers", "alp distro=alpine mode=strata packages=a+b expose=apk")
+	mustEdit(t, p, "add", "layers", "k distro=arch mode=kernel")
+	mustEdit(t, p, "set", "layers[0].release", "edge")
+	if _, err := Edit(p, "add", "layers", "alp distro=arch"); err == nil {
+		t.Error("duplicate layer accepted")
+	}
+	mustEdit(t, p, "rm", "layers", "k")
+	c, _, err := Load(p)
+	if err != nil || len(c.Layers) != 1 || c.Layers[0].Release != "edge" || len(c.Layers[0].Packages) != 2 {
+		t.Fatalf("%v %+v", err, c.Layers)
+	}
+}
+
+func TestBoolKey(t *testing.T) {
+	p := writeCfg(t, "[os]\nname = \"x\"\n")
+	mustEdit(t, p, "set", "live.autologin", "true")
+	if c, _, _ := Load(p); !c.Live.Autologin {
+		t.Error("not set")
+	}
+	if _, err := Edit(p, "set", "live.autologin", "maybe"); err == nil {
+		t.Error("accepted a non-boolean")
+	}
+}
+
+// "key!" inside a table that is seen for the first time is still a marker.
+func TestReplaceMarkerInANewTable(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "10.toml"), []byte("[os]\nname = \"x\"\narch = \"x86_64\"\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "20.toml"), []byte("[pacman]\n\"packages!\" = [\"a\"]\n"), 0o644)
+	if v := get(t, d, "pacman.packages"); len(v.([]any)) != 1 {
+		t.Errorf("%v", v)
+	}
+	fs, err := Validate(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fs {
+		if f.Level == "red" {
+			t.Errorf("unexpected: %s", f.Msg)
+		}
+	}
+}
+
+func TestSplitThenMergeIsLossless(t *testing.T) {
+	p := writeCfg(t, `[os]
+name = "x"
+arch = "x86_64"
+[build]
+distro = "debian"
+[[layers]]
+name = "a"
+distro = "alpine"
+[distros.foo]
+bootstrap = "true"
+`)
+	d := filepath.Join(t.TempDir(), "config.d")
+	if _, err := Split(p, d); err != nil {
+		t.Fatal(err)
+	}
+	a, _, _ := Resolve(p)
+	b, _, err := Resolve(d)
+	if err != nil || !reflect.DeepEqual(a, b) {
+		t.Fatalf("%v\n%v\n%v", err, a, b)
+	}
+	if _, err := Split(p, d); err == nil {
+		t.Error("split into a used config.d/ must refuse")
+	}
+}
+
+func TestOwnDistroIsAccepted(t *testing.T) {
+	p := writeCfg(t, "[os]\nname = \"x\"\narch = \"x86_64\"\n[distros.mine]\nbootstrap = \"true\"\n")
+	mustEdit(t, p, "set", "build.distro", "mine")
+	if _, err := Edit(p, "set", "build.distro", "theirs"); err == nil {
+		t.Error("unknown distro accepted")
+	}
 }
