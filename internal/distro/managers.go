@@ -2,6 +2,7 @@ package distro
 
 import (
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -117,7 +118,12 @@ func rpmRepoFile(r Request) string {
 		case x.Sig == "never":
 			b.WriteString("gpgcheck=0\n")
 		case key != "":
-			fmt.Fprintf(&b, "gpgcheck=1\ngpgkey=file://%s\n", key)
+			// dnf takes a list of files here, not a pattern.
+			files, _ := filepath.Glob(key)
+			if len(files) == 0 {
+				files = []string{key}
+			}
+			fmt.Fprintf(&b, "gpgcheck=1\ngpgkey=file://%s\n", strings.Join(files, "\n       file://"))
 		default:
 			b.WriteString("gpgcheck=1\n")
 		}

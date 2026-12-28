@@ -25,6 +25,8 @@ Or run `szmelc-iso` for the TUI.
   inside whose commands you can call.
 - **Snapshots.** Turn an installed system into an image: shareable, with
   accounts and secrets removed, or a full personal clone.
+- **Install to disk.** `szmelcinstall` puts any live image, snapshots included,
+  onto a disk.
 - **Every output from one build.** ISO (BIOS and UEFI), raw disk, OCI
   container, tarball, squashfs. x86_64, and other architectures through qemu.
 - **Proof.** `test` boots the image and passes only when it reaches a login
@@ -68,10 +70,10 @@ make install PREFIX=~/.local                    # anywhere with Go
 
 ## Tested
 
-Built on Arch and booted in QEMU, with the first-boot hook reporting success:
-Arch, NixOS, Alpine (also aarch64), Fedora, AlmaLinux, Rocky, Debian, Ubuntu
-with a snap, openSUSE, Void, and the hybrid above. CentOS Stream is planned
-and checked, but not booted yet. Details: [docs/distros.md](docs/distros.md).
+Every distribution above was built on Arch and booted in QEMU on BIOS and UEFI,
+with the first-boot hook reporting success; so were Alpine on aarch64, Ubuntu
+with a seeded snap, the hybrid, snapshots in both modes, and installations to
+disk from a USB medium. Details: [docs/distros.md](docs/distros.md).
 
 ## Documentation
 

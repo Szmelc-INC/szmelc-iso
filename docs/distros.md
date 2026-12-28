@@ -13,15 +13,15 @@ the release with `build.release`.
 | `fedora` | dnf | universal | BIOS, UEFI |
 | `almalinux` | dnf | universal | BIOS, UEFI |
 | `rocky` | dnf | universal | BIOS, UEFI |
-| `centos` | dnf | universal | no |
+| `centos` | dnf | universal | BIOS, UEFI |
 | `debian` | debootstrap, apt | universal | BIOS, UEFI |
 | `ubuntu` | debootstrap, apt, snap | universal | BIOS, UEFI, with a seeded snap |
 | `opensuse` | dnf, then zypper | universal | BIOS, UEFI |
 | `void` | xbps | universal | BIOS, UEFI |
 
 "Boot-tested" means: built on an Arch host, booted in QEMU, and seen to reach
-a login prompt with the first-boot hook reporting success. "no" means the
-plan is generated and checked, but nobody has booted the result yet.
+a login prompt with the first-boot hook reporting success. Last run: December 2026,
+default releases, x86_64 unless noted.
 
 ## Two ways to build
 
