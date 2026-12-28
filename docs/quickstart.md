@@ -1,66 +1,38 @@
-# Quickstart
+# Quick start
 
-> From nothing to a booting ISO in five commands.
-
-## 1. Check the host
+> From nothing to a booted image.
 
 ```sh
-szmelc-iso doctor
+szmelc-iso doctor                       # is this machine ready?
+szmelc-iso init my-os --distro alpine   # or arch, nixos, fedora, debian, …
+cd my-os
+szmelc-iso build --test                 # build, then boot it in QEMU
 ```
 
-Every `✗` comes with a `fix:` line. The usual ones: install `archiso`, and give
-your user a sub-ID range (needed for rootless builds):
+The image is in `out/`, with a `.sha256` next to it and the full log in
+`out/build.log`. Write an ISO to a USB stick with any tool that copies raw
+images, or use it at once:
 
 ```sh
-pkexec pacman -S --needed archiso qemu-base edk2-ovmf squashfs-tools
-pkexec usermod --add-subuids 100000-165535 --add-subgids 100000-165535 $USER
+szmelc-iso run            # QEMU window
 ```
 
-## 2. Create a project
+Root logs in on the console without a password, as on the Arch ISO.
+
+## Change something
 
 ```sh
-szmelc-iso init my-distro --name "My Distro"
-cd my-distro
+szmelc-iso config add software.packages htop
+szmelc-iso config set live.user me
+szmelc-iso validate
 ```
 
-Templates: `base` (default — networking, a local package, overlay files, all
-hooks), `minimal`, `desktop` (Xfce). `szmelc-iso init --list` shows them.
+or run `szmelc-iso` without arguments for the TUI.
 
-## 3. Make it yours
-
-Open the TUI and walk the menu top to bottom — like an installer:
+## See before you build
 
 ```sh
-szmelc-iso
+szmelc-iso plan                # the steps
+szmelc-iso plan -v             # with every command
+szmelc-iso plan --script       # the same build as one bash script
 ```
-
-…or edit from the shell:
-
-```sh
-szmelc-iso config set os.label MYDISTRO
-szmelc-iso config add pacman.packages htop neovim
-szmelc-iso config add files 'src=etc/motd dst=/etc/motd mode=0644'
-echo "Welcome to My Distro" > overlay/etc/motd
-```
-
-## 4. Validate and build
-
-```sh
-szmelc-iso validate        # red = will break, yellow = suspicious
-szmelc-iso build           # ~2–10 min, ISO lands in out/
-```
-
-## 5. Boot it
-
-```sh
-szmelc-iso test            # headless QEMU, waits for the login prompt
-szmelc-iso test --uefi     # same, via UEFI firmware
-```
-
-To try it interactively, write it to a USB stick (`dd`, Ventoy) or run
-`qemu-system-x86_64 -enable-kvm -m 4G -cdrom out/*.iso`.
-
-## When something fails
-
-szmelc-iso reads the failed output and tells you what went wrong and what to
-run next. The full catalogue: `szmelc-iso docs troubleshooting`.

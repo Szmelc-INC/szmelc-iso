@@ -13,13 +13,13 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sernik77/szmelc-iso/internal/build"
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/paths"
-	"github.com/sernik77/szmelc-iso/internal/plan"
-	"github.com/sernik77/szmelc-iso/internal/settings"
-	"github.com/sernik77/szmelc-iso/internal/spec"
-	"github.com/sernik77/szmelc-iso/internal/theme"
+	"github.com/Szmelc-INC/szmelc-iso/internal/build"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/plan"
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/theme"
 )
 
 type page int

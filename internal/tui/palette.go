@@ -7,9 +7,9 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sernik77/szmelc-iso/docs"
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/shellx"
+	"github.com/Szmelc-INC/szmelc-iso/docs"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/shellx"
 )
 
 type command struct {

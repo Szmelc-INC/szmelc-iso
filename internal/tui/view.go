@@ -10,8 +10,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sernik77/szmelc-iso/docs"
-	"github.com/sernik77/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/docs"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
 )
 
 const (

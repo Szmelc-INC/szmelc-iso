@@ -10,8 +10,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sernik77/szmelc-iso/internal/distro"
-	"github.com/sernik77/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
 )
 
 func input(m *Model, value, placeholder string) textinput.Model {

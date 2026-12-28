@@ -1,44 +1,36 @@
-# Testing an ISO
+# Testing
 
-> Headless QEMU boot checks, UEFI, and interactive runs.
-
-```sh
-szmelc-iso test                 # newest ISO in out/, BIOS
-szmelc-iso test --uefi          # via OVMF firmware (edk2-ovmf)
-szmelc-iso test --timeout 600   # slow host / no KVM
-szmelc-iso test --iso other.iso
-szmelc-iso build --test         # build, then test
-```
-
-The test boots the ISO with no display and a serial console, and passes when
-a login prompt (or root shell) appears. On failure the last 40 serial lines
-are printed and the full log is kept at `out/last-test-serial.log`.
-
-szmelc-iso adds `console=ttyS0,115200` to the ISO's boot entries so this works
-— it also means you can watch the boot of a real machine over serial.
-
-## Knobs
-
-| Variable | Default | Meaning |
-|----------|---------|---------|
-| `QEMU_MEM` | `4G` (or settings `qemu_memory`) | guest RAM |
-| `QEMU_SMP` | `4` | guest CPUs |
-| `QEMU_TIMEOUT` | `300` | seconds to wait for the prompt |
-| `UEFI` | `0` | `1` = boot via OVMF |
-
-## Interactive
+> Prove that an image boots.
 
 ```sh
-qemu-system-x86_64 -enable-kvm -m 4G -smp 4 -cdrom out/*.iso
-# UEFI:
-qemu-system-x86_64 -enable-kvm -m 4G \
-  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
-  -cdrom out/*.iso
+szmelc-iso build --test         # build, then boot
+szmelc-iso test                 # newest image in out/, BIOS
+szmelc-iso test --uefi
+szmelc-iso test other.iso --expect 'Welcome to'
+szmelc-iso run                  # in a window, to use it
 ```
 
-## When it does not boot
+`test` boots the image headless in QEMU and reads its serial console. It
+passes when a login prompt appears and, if the config has an `on_first_boot`
+hook, when that hook reports success. That makes the hook a good place for your
+own checks:
 
-- `!` no KVM → set `QEMU_TIMEOUT=900`, or join the `kvm` group.
-- BIOS works, UEFI does not → check `os.bootmodes` contains a `uefi.*` mode.
-- stuck at "Waiting for device" → the ISO label changed after a partial
-  build; run `szmelc-iso clean && szmelc-iso build`.
+```toml
+[hooks]
+on_first_boot = "systemctl is-active sshd && htop --version"
+```
+
+Images are opened read-only or as a snapshot, so testing never changes them.
+The serial log is kept next to the image.
+
+| Flag | Meaning |
+|------|---------|
+| `--uefi` | UEFI firmware (always used for other architectures) |
+| `--timeout N` | seconds to wait, default 300 |
+| `--memory 4G` | guest memory, default 2G or `qemu_memory` in the settings |
+| `--arch aarch64` | for an image given by path |
+| `--no-network` | no network card |
+| `--expect RE` | a pattern that must appear; repeatable; replaces the defaults |
+
+Without `/dev/kvm`, and for foreign architectures, the guest is emulated:
+allow several minutes.

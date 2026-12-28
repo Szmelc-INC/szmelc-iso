@@ -6,7 +6,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 // Load merges a config and decodes it into its typed form (no defaults

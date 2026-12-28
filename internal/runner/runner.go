@@ -10,7 +10,7 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/sernik77/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/paths"
 )
 
 // Self re-invokes this binary with args (used by the TUI command bar).

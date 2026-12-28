@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sernik77/szmelc-iso/internal/distro"
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 // Kind is the value shape of a key.
@@ -100,6 +100,9 @@ var registry = []KeyInfo{
 	{Key: "build.builder", Kind: KindEnum, Title: "Builder",
 		Help:    "native = the distribution's own image tool (mkarchiso, NixOS isoImage); universal = szmelc-iso's live initramfs and Limine, for every distro and output; auto picks native when it can do what the config asks.",
 		Choices: spec.Builders, Example: `builder = "auto"`},
+	{Key: "build.executor", Kind: KindEnum, Title: "Where it runs",
+		Help:    "host = with this machine's own tools; podman = the same steps in a container that has them; auto = the host, and podman only when tools are missing.",
+		Choices: spec.Executors, Example: `executor = "auto"`},
 	{Key: "build.compression", Kind: KindEnum, Title: "Compression",
 		Help:    "Root image compression: zstd (fast, default), xz (smallest), lz4 (fastest boot), gzip.",
 		Choices: spec.Compressions, Example: `compression = "zstd"`},

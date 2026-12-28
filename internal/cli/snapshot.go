@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sernik77/szmelc-iso/internal/build"
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/build"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 func (a *app) cmdSnapshot() *cobra.Command {

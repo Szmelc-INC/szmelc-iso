@@ -10,10 +10,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sernik77/szmelc-iso/docs"
-	"github.com/sernik77/szmelc-iso/internal/distro"
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/shellx"
+	"github.com/Szmelc-INC/szmelc-iso/docs"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/shellx"
 )
 
 // row is one line of a page's list.
@@ -71,7 +71,7 @@ func (m *Model) defaultOf(key string) string {
 		}
 	case "build.outputs":
 		return strings.Join(c.Build.Outputs, ", ")
-	case "build.builder":
+	case "build.builder", "build.executor":
 		return "auto"
 	case "build.compression":
 		return c.Build.Compression
@@ -264,7 +264,7 @@ func (m *Model) systemRows() []row {
 	rs = append(rs, head("Base"))
 	rs = append(rs, m.settings("build.distro", "build.release", "os.arch", "build.mirror")...)
 	rs = append(rs, head("Image"))
-	rs = append(rs, m.settings("build.outputs", "build.compression", "build.disk_size", "os.bootmodes", "build.builder")...)
+	rs = append(rs, m.settings("build.outputs", "build.compression", "build.disk_size", "os.bootmodes", "build.builder", "build.executor")...)
 	rs = append(rs, head("Live session"))
 	return append(rs, m.settings("live.user", "live.autologin", "live.cmdline")...)
 }

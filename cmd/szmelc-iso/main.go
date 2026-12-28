@@ -5,7 +5,7 @@ package main
 import (
 	"os"
 
-	"github.com/sernik77/szmelc-iso/internal/cli"
+	"github.com/Szmelc-INC/szmelc-iso/internal/cli"
 )
 
 var version = "dev"

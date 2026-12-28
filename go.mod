@@ -1,4 +1,4 @@
-module github.com/sernik77/szmelc-iso
+module github.com/Szmelc-INC/szmelc-iso
 
 go 1.25.0
 

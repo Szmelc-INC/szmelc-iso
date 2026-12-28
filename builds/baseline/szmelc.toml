@@ -3,8 +3,8 @@
 # Use this as the starting point for a new ISO, or as a control when debugging
 # whether a problem is in the toolkit or in a heavier config.
 #
-#   make CONFIG=builds/baseline/szmelc.toml build
-#   make CONFIG=builds/baseline/szmelc.toml test
+#   szmelc-iso -C builds/baseline build
+#   szmelc-iso -C builds/baseline test
 
 [os]
 name      = "BaselineOS"

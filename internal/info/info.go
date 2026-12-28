@@ -9,8 +9,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/paths"
 )
 
 // ISO is a built image.

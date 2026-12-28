@@ -1,5 +1,5 @@
 {
-  description = "szmelc-iso — config-driven archiso toolkit (CLI + TUI)";
+  description = "szmelc-iso — system image builder (CLI + TUI)";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -21,29 +21,13 @@
           subPackages = [ "cmd/szmelc-iso" ];
           ldflags = [ "-s" "-w" "-X main.version=${version}" ];
           env.CGO_ENABLED = 0;
-          nativeBuildInputs = [ pkgs.makeWrapper ];
-          # Tests shell out to pacman/make; they run in `make check` instead.
-          doCheck = false;
+          doCheck = false; # tests need user namespaces; they run in `make check`
           postInstall = ''
-            ln -s szmelc-iso $out/bin/sziso
-            share=$out/share/szmelc-iso
-            install -Dm644 Makefile $share/Makefile
-            install -Dm644 -t $share/lib lib/*.sh
-            cp -r examples overlay pkgbuilds hooks $share/
-            install -Dm644 -t $out/share/doc/szmelc-iso docs/*.md README.md
-            install -Dm644 LICENSE $out/share/licenses/szmelc-iso/LICENSE
-            for sh in bash zsh fish; do
-              NO_COLOR=1 $out/bin/szmelc-iso completion $sh > szmelc-iso.$sh
-            done
-            install -Dm644 szmelc-iso.bash $out/share/bash-completion/completions/szmelc-iso
-            install -Dm644 szmelc-iso.zsh  $out/share/zsh/site-functions/_szmelc-iso
-            install -Dm644 szmelc-iso.fish $out/share/fish/vendor_completions.d/szmelc-iso.fish
-            wrapProgram $out/bin/szmelc-iso --set-default SZMELC_SHARE $share \
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.gnumake pkgs.bash ]}
+            bash packaging/install.sh "" "$out" "$out/bin/szmelc-iso"
           '';
           meta = {
-            description = "Build custom Arch Linux live ISOs from one TOML config";
-            homepage = "https://github.com/sernik77/szmelc-iso";
+            description = "Build images of any Linux distribution from one TOML config";
+            homepage = "https://github.com/Szmelc-INC/szmelc-iso";
             license = pkgs.lib.licenses.mit;
             mainProgram = "szmelc-iso";
             platforms = pkgs.lib.platforms.linux;
@@ -63,7 +47,7 @@
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [ go gopls gnumake bash squashfsTools qemu libisoburn ];
-          shellHook = ''echo "szmelc-iso dev shell — make bin && ./build/szmelc-iso doctor"'';
+          shellHook = ''echo "szmelc-iso dev shell — make build && ./build/szmelc-iso doctor"'';
         };
       });
     };

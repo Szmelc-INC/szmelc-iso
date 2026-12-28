@@ -1,55 +1,34 @@
 # Hooks
 
-> Run your own shell at three stages of the build.
+> Your own shell at three points of the build.
 
 ```toml
 [hooks]
 customize_airootfs = "hooks/customize.sh"   # a file, relative to the project
 on_build = '''
-  echo "building $OS_NAME for $OS_ARCH"
+  cp "$PROJECT/version.txt" "$TARGET/etc/my-version"
 '''
 on_first_boot = '''
   systemctl enable --now sshd
 '''
 ```
 
-A value is either an inline script (use TOML's `'''…'''` — no escaping
-needed) or a path to a `.sh` file.
+A value is an inline script or the path of a `.sh` file.
 
-## Stages
+| Hook | Runs | `$TARGET` |
+|------|------|-----------|
+| `customize_airootfs` | inside the new root, as root, after packages and files | `/` |
+| `on_build` | on the host, just before the image is packed | the root being built (Arch: the profile's `airootfs/`; NixOS: the directory of `configuration.nix`) |
+| `on_first_boot` | once, in the booted system | `/` |
 
-| Hook | When | Where | Typical use |
-|------|------|-------|-------------|
-| `on_build` | after the profile is assembled, before mkarchiso | build host; `$TARGET` = profile's `airootfs/` | generate files into the rootfs, fetch assets |
-| `customize_airootfs` | during mkarchiso | inside the new rootfs (chroot, root) | locale, users, `systemctl enable`, tweaks |
-| `on_first_boot` | first boot of the live ISO | the live system, oneshot unit | anything that needs the running system |
+Hooks also get `$OS_NAME`, `$OS_LABEL`, `$OS_EDITION`, `$OS_ARCH`,
+`$OS_VERSION` and `$OS_DISTRO`. The first failing command stops the build.
 
-## Environment
+`on_first_boot` reports on every console, and `szmelc-iso test` fails if the
+hook did not succeed. On a live ISO every boot is a first boot.
 
-Every hook gets the config as variables:
+Only Arch and `bash` shebangs guarantee bash inside the image; elsewhere hooks
+run with `/bin/sh`.
 
-| Variable | From |
-|----------|------|
-| `$OS_NAME`, `$OS_LABEL`, `$OS_EDITION`, `$OS_ARCH` | `[os]` |
-| `$TARGET` | rootfs path (`/` inside the chroot) |
-
-Hooks run with `set -euo pipefail`: the first failing command stops the
-build, and the error is shown with the hook's name.
-
-## Edit from the shell or TUI
-
-```sh
-szmelc-iso config set hooks.on_build "$(cat my-build-step.sh)"
-szmelc-iso config edit hooks.on_build      # open $EDITOR at the hook
-```
-
-In the TUI, `Enter` on a hook opens it in your editor; for file hooks it opens
-the script itself.
-
-## Notes
-
-- archiso marks `customize_airootfs.sh` as deprecated but still runs it; you
-  will see a warning in the build log. It is the simplest way to customise the
-  rootfs, so szmelc-iso keeps supporting it.
-- The validator flags hooks that write to host paths like `/etc` or `/usr`
-  outside `$TARGET` (yellow), since `on_build` runs on your machine.
+On NixOS `customize_airootfs` becomes an activation script. Prefer a module:
+`nix.modules = ["nix/desktop.nix"]`.

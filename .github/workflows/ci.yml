@@ -16,16 +16,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: vet
-        run: go vet ./...
-      - name: test
+      - name: check
         env:
           SZMELC_NO_PKGCHECK: "1"
-        run: go test ./...
-      - name: build
-        run: go build -trimpath -o build/szmelc-iso ./cmd/szmelc-iso
-      - name: smoke
-        run: |
-          ./build/szmelc-iso --no-color --help >/dev/null
-          ./build/szmelc-iso --no-color validate
-          ./build/szmelc-iso --no-color docs --raw quickstart >/dev/null
+        run: make check

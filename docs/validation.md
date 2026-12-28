@@ -1,49 +1,35 @@
 # Validation
 
-> Red means the build will break. Yellow means look again.
+> Red stops the build. Yellow means look again.
 
 ```sh
-szmelc-iso validate          # human report; exit 1 if any red
-szmelc-iso validate --json   # for scripts and CI
+szmelc-iso validate          # exit 1 if anything is red
+szmelc-iso validate --json
 ```
 
-The build refuses to start while anything is red. In the TUI the same findings
-colour the exact rows they concern, and `!` jumps to the next problem.
+The TUI shows the same findings on its first tab and marks the rows they
+concern; `n` jumps from one to the next.
 
-## Red — definitely wrong
+## Red
 
-| Check | Example |
-|-------|---------|
-| unknown or duplicate key | `os.flavour`, a key set twice in one file |
-| required key missing | `os.name`, `os.arch` |
-| label too long | `os.label` over 11 characters |
-| unknown boot mode | `os.bootmodes = ["bios"]` |
-| overlay file missing | `[[files]] src` not under `overlay/` |
-| bad file mapping | relative `dst`, non-octal `mode` |
-| local package without PKGBUILD | `pkgbuilds/<name>/PKGBUILD` absent |
-| hook file missing | `customize_airootfs = "hooks/nope.sh"` |
-| invalid TOML | syntax errors, with file and line |
+- invalid TOML, a wrong type, an unknown key
+- `os.name` or `os.arch` missing
+- unknown distribution, or no port for that architecture
+- a value outside its list (`build.outputs`, `sig`, layer modes, …)
+- `[pacman]` used with a distribution that is not Arch
+- label over 11 characters, unknown boot mode
+- `[[files]]`: missing source, relative destination, non-octal mode
+- `pacman.local_packages` without a PKGBUILD
+- a hook that names a missing file
+- a repository without a server, or with an unusable name
 
-## Yellow — probably wrong
+## Yellow
 
-| Check | Why |
-|-------|-----|
-| deprecated boot mode | archiso rewrites it and warns |
-| no UEFI boot mode | will not boot on UEFI-only machines |
-| non-x86_64 arch | releng only builds x86_64 |
-| package not found in the host's sync DBs | typo, AUR-only, or from a custom repo |
-| repo without https | packages fetched in the clear |
-| hook touching host paths | `on_build` runs on your machine |
-| very large overlay file | consider a package |
-| empty package list | the ISO will be useless |
-| unknown hook name | it is exported but never run |
+- no packages named
+- a package the host's pacman databases do not know (Arch without extra repositories)
+- a repository without HTTPS or without mandatory signatures
+- no UEFI boot mode, or a deprecated boot mode name
+- an `on_build` hook that seems to write to the host
+- a very large overlay file, a hook name that is never run
 
-## Fixing
-
-Each finding names its key. In the TUI press `Enter` on the red row to edit
-it, or `e` to jump to the line in your editor. From the shell:
-
-```sh
-szmelc-iso config keys os.bootmodes      # what is allowed
-szmelc-iso config edit os.label          # open the line
-```
+`szmelc-iso config keys <key>` explains a key and its allowed values.

@@ -16,13 +16,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/sernik77/szmelc-iso/internal/boot"
-	"github.com/sernik77/szmelc-iso/internal/build"
-	"github.com/sernik77/szmelc-iso/internal/distro"
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/plan"
-	"github.com/sernik77/szmelc-iso/internal/runner"
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/boot"
+	"github.com/Szmelc-INC/szmelc-iso/internal/build"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/plan"
+	"github.com/Szmelc-INC/szmelc-iso/internal/runner"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 func signalContext() (context.Context, context.CancelFunc) {
@@ -479,13 +479,28 @@ func (a *app) cmdClean() *cobra.Command {
 				return err
 			}
 			d := build.DefaultDirs(env.Project)
-			ps := []string{d.Work}
-			if out || all {
-				ps = append(ps, d.Out)
+			var ps []string
+			if es, err := os.ReadDir(d.Work); err == nil && len(es) > 0 {
+				if _, err := os.Stat(filepath.Join(d.Work, build.Marker)); err != nil {
+					return fmt.Errorf("%s was not created by szmelc-iso; not removing it", d.Work)
+				}
+				ps = append(ps, d.Work)
 			}
-			if cache || all {
-				ps = append(ps, d.Cache)
+			// out/ and the cache are only removed where szmelc-iso puts them.
+			for p, want := range map[string]bool{d.Out: out || all, d.Cache: cache || all} {
+				if _, err := os.Stat(p); !want || err != nil {
+					continue
+				}
+				if filepath.Dir(p) != env.Project {
+					return fmt.Errorf("%s is outside the project; remove it yourself if you mean it", p)
+				}
+				ps = append(ps, p)
 			}
+			if len(ps) == 0 {
+				fmt.Println("nothing to remove")
+				return nil
+			}
+			sort.Strings(ps)
 			if err := removeTree(ps...); err != nil {
 				return err
 			}

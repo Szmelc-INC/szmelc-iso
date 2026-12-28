@@ -1,0 +1,58 @@
+# Maintainer: Szmelc-INC <https://github.com/Szmelc-INC>
+pkgname=szmelc-iso
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="Build ISO, disk and container images of any Linux distribution from one config (CLI + TUI)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Szmelc-INC/szmelc-iso"
+license=('MIT')
+depends=('bash' 'util-linux' 'coreutils' 'squashfs-tools' 'libisoburn' 'limine' 'busybox' 'kmod' 'cpio' 'zstd' 'xz' 'rsync')
+makedepends=('go' 'git')
+optdepends=(
+  'archiso: Arch ISOs'
+  'nix: NixOS ISOs'
+  'apk-tools: Alpine, and images for other architectures'
+  'dnf: Fedora, AlmaLinux, Rocky, CentOS Stream, openSUSE'
+  'debootstrap: Debian and Ubuntu'
+  'distribution-gpg-keys: signing keys for Alpine and the RPM family'
+  'debian-archive-keyring: Debian signing keys'
+  'ubuntu-keyring: Ubuntu signing keys'
+  'mtools: disk images'
+  'dosfstools: disk images'
+  'podman: build in a container when host tools are missing'
+  'qemu-base: boot tests'
+  'edk2-ovmf: UEFI boot tests'
+  'qemu-user-static-binfmt: images for other architectures'
+)
+conflicts=('szmelc-iso-git')
+replaces=('szmelc-iso-git')
+source=("git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  # The last v* tag, plus the commits since then.
+  local d
+  if d=$(git describe --long --tags --match 'v*' 2>/dev/null); then
+    d=${d#v}; local g=${d##*-}; d=${d%-*}; local n=${d##*-}; d=${d%-*}
+    [ "$n" = 0 ] && echo "$d" || echo "$d.r$n.$g"
+  else
+    echo "2.0.0.r$(git rev-list --count HEAD).g$(git rev-parse --short HEAD)"
+  fi
+}
+
+build() {
+  cd "$pkgname"
+  export CGO_ENABLED=0 GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+  go build -ldflags "-X main.version=$pkgver" -o build/szmelc-iso ./cmd/szmelc-iso
+}
+
+check() {
+  cd "$pkgname"
+  SZMELC_NO_PKGCHECK=1 go test ./...
+}
+
+package() {
+  cd "$pkgname"
+  bash packaging/install.sh "$pkgdir" /usr build/szmelc-iso
+}

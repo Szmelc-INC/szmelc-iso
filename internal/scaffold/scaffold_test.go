@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sernik77/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
 )
 
 func TestEveryTemplateValidatesClean(t *testing.T) {

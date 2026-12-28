@@ -14,11 +14,11 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 
-	"github.com/sernik77/szmelc-iso/internal/diagnose"
-	"github.com/sernik77/szmelc-iso/internal/paths"
-	"github.com/sernik77/szmelc-iso/internal/settings"
-	"github.com/sernik77/szmelc-iso/internal/shellx"
-	"github.com/sernik77/szmelc-iso/internal/theme"
+	"github.com/Szmelc-INC/szmelc-iso/internal/diagnose"
+	"github.com/Szmelc-INC/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
+	"github.com/Szmelc-INC/szmelc-iso/internal/shellx"
+	"github.com/Szmelc-INC/szmelc-iso/internal/theme"
 )
 
 // Version is set by main (ldflags).

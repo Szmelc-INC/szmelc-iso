@@ -1,22 +1,18 @@
 # Glossary
 
-> The words used in this manual.
+> Words used in this manual.
 
-| Term | Meaning |
+| Word | Meaning |
 |------|---------|
-| **archiso** | Arch's official tool for building live ISOs; provides `mkarchiso`. |
-| **airootfs** | The root filesystem of the live system, before it is squashed. |
-| **releng** | archiso's reference profile (the official Arch ISO). szmelc-iso starts from it. |
-| **profile** | A directory archiso builds from (`profiledef.sh`, `packages.x86_64`, `airootfs/`…). szmelc-iso generates it into `profile/`. |
-| **bootmode** | One way the ISO can boot (BIOS/syslinux, UEFI/systemd-boot, UEFI/GRUB). |
-| **config** | `szmelc.toml` or a `config.d/` directory — your distro's description. |
-| **config.d** | A directory of TOML files merged in lexical order. |
-| **finding** | One validation result: red (broken) or yellow (suspicious). |
-| **hook** | Shell run at a build stage (`on_build`, `customize_airootfs`, `on_first_boot`). |
-| **local package** | A package built from `pkgbuilds/<name>/PKGBUILD` during the build. |
-| **overlay** | `overlay/`: files you ship, mapped into the ISO by `[[files]]`. |
-| **project** | The directory holding your config, overlay, pkgbuilds, hooks and outputs. |
-| **toolkit** | szmelc-iso's Makefile and `lib/` (the build layer). |
-| **rootless** | Building without root via user namespaces and sub-IDs. |
-| **squashfs** | The compressed read-only filesystem the live rootfs is packed into. |
-| **`key!`** | Array key suffix meaning "replace" instead of "append" when merging. |
+| base | the distribution the image is built from and logs in to |
+| builder | what turns packages into an image: native or universal |
+| executor | where the build runs: the host, or podman |
+| finding | one result of validation, red or yellow |
+| hook | your shell script at a fixed point of the build |
+| layer | another distribution grafted onto the base |
+| live system | a system running from the medium, with changes in RAM |
+| overlay | the project directory whose files `[[files]]` maps into the image |
+| plan | the ordered list of steps a config compiles to |
+| project | a directory with `szmelc.toml` or `config.d/` |
+| snapshot | an image made from an installed system |
+| strata | a complete system kept in `/strata/<name>` |

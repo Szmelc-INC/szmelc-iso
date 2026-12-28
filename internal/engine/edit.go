@@ -28,7 +28,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 // --- scanner ----------------------------------------------------------------
@@ -560,7 +560,8 @@ type doc struct {
 }
 
 type tx struct {
-	docs []*doc
+	merged map[string]any // the config before the edit
+	docs   []*doc
 }
 
 func openTx(path string) (*tx, error) {
@@ -786,6 +787,7 @@ func Edit(path, op, key, value string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	t.merged = before
 	var summary string
 	var want any // expected merged value after a set, for verification
 	switch op {
@@ -850,7 +852,12 @@ func (t *tx) set(key string, info KeyInfo, value string) (string, any, error) {
 			}
 		}
 	case KindEnum:
-		if !contains(info.Choices, value) {
+		// The config may define distributions of its own.
+		own := false
+		if key == "build.distro" || strings.HasSuffix(key, "].distro") {
+			_, own = getPath(t.merged, "distros."+value)
+		}
+		if !own && !contains(info.Choices, value) {
 			return "", nil, fmt.Errorf("%s must be one of %s", key, strings.Join(info.Choices, ", "))
 		}
 		rendered, want = QuoteTOML(value), value

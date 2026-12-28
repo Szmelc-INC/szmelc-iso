@@ -15,16 +15,16 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 
-	"github.com/sernik77/szmelc-iso/docs"
-	"github.com/sernik77/szmelc-iso/internal/diagnose"
-	"github.com/sernik77/szmelc-iso/internal/distro"
-	"github.com/sernik77/szmelc-iso/internal/doctor"
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/info"
-	"github.com/sernik77/szmelc-iso/internal/scaffold"
-	"github.com/sernik77/szmelc-iso/internal/settings"
-	"github.com/sernik77/szmelc-iso/internal/spec"
-	"github.com/sernik77/szmelc-iso/internal/tui"
+	"github.com/Szmelc-INC/szmelc-iso/docs"
+	"github.com/Szmelc-INC/szmelc-iso/internal/diagnose"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/doctor"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/info"
+	"github.com/Szmelc-INC/szmelc-iso/internal/scaffold"
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/tui"
 )
 
 func (a *app) commands() []*cobra.Command {
@@ -134,7 +134,7 @@ func (a *app) cmdInfo() *cobra.Command {
 	var sizes bool
 	c := &cobra.Command{
 		Use: "info", Aliases: []string{"i", "status"}, GroupID: "project",
-		Short: "Show the project: identity, counts, paths, last ISO",
+		Short: "Show the project: identity, counts, paths, images",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			env, err := a.needConfig()
@@ -713,7 +713,7 @@ func (a *app) cmdDoctor() *cobra.Command {
 func (a *app) cmdDiagnose() *cobra.Command {
 	return &cobra.Command{
 		Use: "diagnose [logfile|-]", Aliases: []string{"explain", "why"}, GroupID: "help",
-		Short: "Explain a failed build log (pacman, makepkg, mkarchiso, QEMU errors)",
+		Short: "Explain a failed build log (every package manager, mkarchiso, QEMU)",
 		Example: `  szmelc-iso build 2>&1 | tee build.log; szmelc-iso diagnose build.log
   journalctl -b | szmelc-iso diagnose -`,
 		Args: cobra.MaximumNArgs(1),

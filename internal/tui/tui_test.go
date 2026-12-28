@@ -10,9 +10,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sernik77/szmelc-iso/internal/engine"
-	"github.com/sernik77/szmelc-iso/internal/paths"
-	"github.com/sernik77/szmelc-iso/internal/settings"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/paths"
+	"github.com/Szmelc-INC/szmelc-iso/internal/settings"
 )
 
 func TestMain(m *testing.M) {

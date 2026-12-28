@@ -377,3 +377,11 @@ bootstrap = "true"
 		t.Error("split into a used config.d/ must refuse")
 	}
 }
+
+func TestOwnDistroIsAccepted(t *testing.T) {
+	p := writeCfg(t, "[os]\nname = \"x\"\narch = \"x86_64\"\n[distros.mine]\nbootstrap = \"true\"\n")
+	mustEdit(t, p, "set", "build.distro", "mine")
+	if _, err := Edit(p, "set", "build.distro", "theirs"); err == nil {
+		t.Error("unknown distro accepted")
+	}
+}

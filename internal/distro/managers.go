@@ -5,8 +5,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/sernik77/szmelc-iso/internal/plan"
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/plan"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 var q = plan.Quote

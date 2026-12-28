@@ -13,10 +13,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/sernik77/szmelc-iso/internal/boot"
-	"github.com/sernik77/szmelc-iso/internal/diagnose"
-	"github.com/sernik77/szmelc-iso/internal/plan"
-	"github.com/sernik77/szmelc-iso/internal/runner"
+	"github.com/Szmelc-INC/szmelc-iso/internal/boot"
+	"github.com/Szmelc-INC/szmelc-iso/internal/diagnose"
+	"github.com/Szmelc-INC/szmelc-iso/internal/plan"
+	"github.com/Szmelc-INC/szmelc-iso/internal/runner"
 )
 
 type jobKind int

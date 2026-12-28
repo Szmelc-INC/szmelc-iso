@@ -15,8 +15,8 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/sernik77/szmelc-iso/internal/distro"
-	"github.com/sernik77/szmelc-iso/internal/spec"
+	"github.com/Szmelc-INC/szmelc-iso/internal/distro"
+	"github.com/Szmelc-INC/szmelc-iso/internal/spec"
 )
 
 //go:embed all:templates

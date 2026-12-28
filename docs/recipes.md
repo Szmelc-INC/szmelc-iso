@@ -1,97 +1,56 @@
 # Recipes
 
-> Copy-paste solutions for common customisations.
+> Short answers to common tasks.
 
-## Add a user with sudo
+## Debian with Docker's repository
 
-`hooks/customize.sh` (runs in the chroot):
+```toml
+[software]
+packages = ["docker-ce"]
+repos = [ { name = "docker", server = "https://download.docker.com/linux/debian",
+            suite = "trixie", components = ["stable"], key = "keys/docker.asc" } ]
+```
+
+## A container and an ISO of the same system
+
+```toml
+[build]
+distro  = "alpine"
+outputs = ["iso", "oci"]
+```
+
+## An ARM image on a PC
+
+```toml
+[os]
+arch = "aarch64"
+[build]
+distro = "alpine"
+```
+
+## A desktop that logs in by itself
 
 ```sh
-useradd -m -G wheel -s /bin/bash live
-echo 'live:live' | chpasswd
-echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel
-chmod 0440 /etc/sudoers.d/10-wheel
+szmelc-iso init desk --template desktop
+szmelc-iso config set live.user me
+szmelc-iso config set live.autologin true
 ```
 
-## Enable services
+## The same build elsewhere, without szmelc-iso
 
 ```sh
-szmelc-iso config set hooks.customize_airootfs 'systemctl enable NetworkManager sshd'
+szmelc-iso plan --script > build.sh
 ```
 
-or for something that must happen on the running system:
+Paths in the script are absolute, so run it on the same directory layout.
 
-```sh
-szmelc-iso config set hooks.on_first_boot 'systemctl enable --now bluetooth'
-```
+## Several variants of one config
 
-## Ship dotfiles to every user
+Split it (`szmelc-iso config split`), then keep the differing files in separate
+`config.d/` directories. See `docs merge`.
 
-```sh
-cp ~/.zshrc overlay/etc/skel/.zshrc
-szmelc-iso config add files 'src=etc/skel/.zshrc dst=/etc/skel/.zshrc mode=0644'
-szmelc-iso config add pacman.packages zsh
-```
+## The same version every time
 
-## A script on PATH
-
-```sh
-install -Dm755 mytool overlay/usr/local/bin/mytool
-szmelc-iso config add files 'src=usr/local/bin/mytool mode=0755'
-```
-
-## Your own repository
-
-```sh
-szmelc-iso config add pacman.repos 'myrepo=https://repo.example.com/$arch'
-szmelc-iso config add pacman.packages my-package
-```
-
-## An AUR package
-
-```sh
-git clone https://aur.archlinux.org/yay-bin.git pkgbuilds/yay-bin
-szmelc-iso config add pacman.local_packages yay-bin
-```
-
-## Two editions from one base
-
-```
-config.d/            (base: os, packages, files)
-editions/desktop/    -> 10-base.toml (symlink) + 50-desktop.toml
-editions/server/     -> 10-base.toml (symlink) + 50-server.toml
-```
-
-```sh
-szmelc-iso -c editions/desktop build
-szmelc-iso -c editions/server  build
-```
-
-See `docs merge` for how arrays append and `"key!"` replaces.
-
-## Lift files out of another ISO
-
-```sh
-mkdir /tmp/iso && bsdtar -xf other.iso -C /tmp/iso arch/x86_64/airootfs.sfs
-szmelc-iso fold /tmp/iso/arch/x86_64/airootfs.sfs etc/xdg   # -> overlay/etc/xdg
-```
-
-Then map the files you want with `config add files`.
-
-## Pack / unpack squashfs
-
-```sh
-szmelc-iso squash ./rootfs out/rootfs.sfs
-szmelc-iso unsquash out/rootfs.sfs /tmp/rootfs
-```
-
-## Build in CI
-
-```sh
-szmelc-iso doctor --json > doctor.json || true
-szmelc-iso validate --json > findings.json
-szmelc-iso build --test
-```
-
-Containers need user namespaces and sub-IDs for rootless builds
-(`docs install`).
+Set `os.version`. Without it the date is used; `SOURCE_DATE_EPOCH` is honoured.
+Package versions still follow the mirrors: point `build.mirror` at a snapshot
+to pin them, for example `https://snapshot.debian.org/archive/debian/20261201T000000Z`.

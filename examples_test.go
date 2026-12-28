@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sernik77/szmelc-iso/internal/build"
-	"github.com/sernik77/szmelc-iso/internal/engine"
+	"github.com/Szmelc-INC/szmelc-iso/internal/build"
+	"github.com/Szmelc-INC/szmelc-iso/internal/engine"
 )
 
 // Every shipped example validates without red findings and compiles.

@@ -1,84 +1,78 @@
 # Command line
 
-> Every command, its aliases, exit codes and scripting tips.
+> Every command, exit codes and scripting.
 
-Run `szmelc-iso <command> --help` for flags and examples of any command.
-
-## Global flags
-
-| Flag                 | Meaning                                                  |
-|----------------------|----------------------------------------------------------|
-| `-c, --config PATH`  | a `szmelc.toml` file or a `config.d/` directory          |
-| `-C, --project DIR`  | a project directory (finds `szmelc.toml` / `config.d/`)  |
-| `--share DIR`        | toolkit location (auto-detected)                         |
-| `--json`             | machine-readable output (info, validate, config get/keys/show/path, doctor, diagnose, docs) |
-| `--no-color`         | plain output (also `NO_COLOR=1`, and automatic when piped) |
-
-Without `-c`/`-C`, szmelc-iso uses the nearest `szmelc.toml` or `config.d/` in
-the current directory or above, then `default_project` from your settings.
-
-## Commands
+`szmelc-iso <command> --help` has flags and examples. `sziso` is the same
+program. Without a command it opens the TUI.
 
 | Command | Aliases | What it does |
 |---------|---------|--------------|
-| *(none)* | | open the TUI (on a terminal), else print help |
-| `init [dir]` | `new` | create a project from a template |
-| `tui` | `ui` | open the TUI |
-| `info` | `i`, `status` | project summary; `--sizes` adds directory sizes |
-| `build` | `b` | build the ISO; `--test` boots it after; `--fs`/`--iso` partial |
-| `profile` | | assemble `profile/` only (inspect what mkarchiso receives) |
-| `test` | `t`, `boot` | boot the newest ISO in QEMU; `--uefi`, `--timeout`, `--iso` |
-| `clean` | `c` | remove `work/` and `profile/`; `--dist` also `out/` and caches |
-| `squash`, `unsquash`, `fold` | | squashfs helpers (`docs recipes`) |
-| `make <target>` | | run any toolkit make target with the resolved paths |
-| `validate` | `v`, `lint`, `check` | static checks; exit 1 on red |
-| `config get/set/unset/add/rm` | `cfg` | edit the config without an editor |
-| `config keys [key]` | | documentation of every key |
-| `config show` | `resolve` | the merged config (TOML, or `--json`) |
-| `config edit [key]` | | `$EDITOR` at the line that sets `key` |
-| `config path` | | config, project, toolkit, binary and settings paths |
-| `config merge`, `config split` | | collapse / explode `config.d/` |
+| `init [dir]` | `new` | create a project: `--distro`, `--release`, `--output`, `--template` |
+| `info` | `i`, `status` | summary of the project |
+| `snapshot` | `remaster` | image of an installed system (`docs snapshot`) |
+| `tui` | `ui` | the interactive front-end |
+| `build` | `b` | build every output; `--test` boots them, `--dry-run` only shows the plan |
+| `plan` | | the steps of a build; `-v` with commands, `--script` as one bash script |
+| `test [image]` | `t`, `boot` | boot headless and prove it comes up |
+| `run [image]` | | boot in a window; QEMU arguments after `--` |
+| `clean` | `c` | remove `work/`; `--out`, `--cache`, `--all` |
+| `squash`, `unsquash`, `fold` | | squashfs helpers |
+| `validate` | `v`, `lint`, `check` | check the config |
+| `config …` | `cfg` | `get`, `set`, `unset`, `add`, `rm`, `show`, `keys`, `edit`, `path`, `merge`, `split` |
+| `distros` | `distro`, `ls` | what can be built |
+| `doctor` | `dr`, `preflight` | check this host, with fixes |
+| `diagnose [log]` | `explain`, `why` | explain a failed build |
 | `docs [topic]` | `doc`, `man`, `guide` | this manual; `--search WORD` |
-| `doctor` | `dr`, `preflight` | host checks with fixes |
-| `diagnose [log]` | `explain`, `why` | explain a failed build log |
-| `settings path/init/show/edit` | | your preferences file |
-| `completion bash/zsh/fish` | | shell completion scripts |
+| `settings` | | your preferences: editor, colors, aliases |
+| `completion` | | bash, zsh, fish |
 
-## Your own aliases
+## Global flags
 
-Define them in the settings file (`szmelc-iso settings edit`):
+| Flag | Meaning |
+|------|---------|
+| `-C, --project DIR` | project directory |
+| `-c, --config PATH` | a `szmelc.toml` or a `config.d/` |
+| `--json` | machine-readable output |
+| `--no-color` | also `NO_COLOR=1`; automatic when piped |
 
-```toml
-[aliases]
-bt   = "build --test"
-pkgs = "config get pacman.packages"
-desk = "-C ~/iso/desktop build"
-```
-
-`szmelc-iso bt` then runs `szmelc-iso build --test`. Built-in command names
-always win over aliases. The same aliases work in the TUI command bar.
+Without `-C` or `-c` the nearest config in this directory or above is used,
+then `default_project` from the settings.
 
 ## Exit codes
 
 | Code | Meaning |
 |------|---------|
-| 0    | success |
-| 1    | failure (build/test failed, red findings, bad input) |
-| 2    | usage error (unknown command or flag, wrong arguments) |
-| 128+N | the build was killed by signal N |
+| 0 | success |
+| 1 | the build or test failed, red findings, bad input |
+| 2 | usage error |
+| 130 | interrupted |
+
+## Environment
+
+| Variable | Meaning |
+|----------|---------|
+| `WORK`, `OUT`, `BUILD_CACHE` | other places for `work/`, `out/`, `.build-cache/` |
+| `ARCHISO_BASE` | another archiso profile to start from |
+| `SOURCE_DATE_EPOCH` | the time used for the version and file dates |
+| `SZMELC_CONFIG`, `SZMELC_PROJECT` | defaults for `-c` and the project directory |
+| `SZMELC_ISO_SETTINGS` | the settings file |
+| `SZMELC_NO_PKGCHECK` | do not check package names against the host's pacman |
 
 ## Scripting
 
 ```sh
-# fail a CI job on red findings, keep the report
 szmelc-iso validate --json > findings.json || exit 1
-
-# list packages, one per line
-szmelc-iso config get pacman.packages
-
-# build several projects
-for p in ~/iso/*/; do szmelc-iso -C "$p" build || echo "FAILED: $p"; done
+szmelc-iso plan --json | jq -r '.artifacts[].path'
+for p in ~/iso/*/; do szmelc-iso -C "$p" build --test || echo "FAILED: $p"; done
 ```
 
-Edits are atomic: if a `config set` would produce invalid TOML or a different
-merged value than requested, nothing is written.
+## Your own aliases
+
+```toml
+# szmelc-iso settings edit
+[aliases]
+bt   = "build --test"
+desk = "-C ~/iso/desktop build"
+```
+
+Built-in names win over aliases.

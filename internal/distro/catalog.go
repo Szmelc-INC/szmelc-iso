@@ -1,6 +1,6 @@
 package distro
 
-import "github.com/sernik77/szmelc-iso/internal/spec"
+import "github.com/Szmelc-INC/szmelc-iso/internal/spec"
 
 const keyDir = "/usr/share/distribution-gpg-keys/"
 
