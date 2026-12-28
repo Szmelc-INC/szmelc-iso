@@ -1,12 +1,10 @@
 package engine
 
-// `szmelc-config outline` — the structured view of a config that the TUI
-// renders. Everything the TUI shows (rows, values, verbose detail, validation
+// The structured view of a config that the TUI renders. Everything the TUI shows (rows, values, verbose detail, validation
 // colour, and the file+line to open in $EDITOR) is computed here, so the TUI
 // stays a pure front-end and the CLI can produce the identical data.
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,19 +40,6 @@ type Outline struct {
 	Orphans []finding     `json:"orphans"` // findings with no row to attach to
 	Reds    int           `json:"reds"`
 	Yellows int           `json:"yellows"`
-}
-
-func cmdOutline(args []string) error {
-	if len(args) != 1 {
-		return usageErr("usage: outline <path>")
-	}
-	o, err := buildOutline(args[0])
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(o)
 }
 
 func buildOutline(path string) (*Outline, error) {

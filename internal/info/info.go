@@ -31,11 +31,14 @@ type Info struct {
 	Config        string   `json:"config"`
 	Sources       []string `json:"sources"`
 	Project       string   `json:"project"`
-	Share         string   `json:"share"`
 	Name          string   `json:"name"`
 	Label         string   `json:"label"`
 	Edition       string   `json:"edition"`
 	Arch          string   `json:"arch"`
+	Distro        string   `json:"distro"`
+	Release       string   `json:"release"`
+	Outputs       []string `json:"outputs"`
+	Layers        int      `json:"layers"`
 	Bootmodes     []string `json:"bootmodes"`
 	Packages      int      `json:"packages"`
 	LocalPackages int      `json:"localPackages"`
@@ -45,14 +48,14 @@ type Info struct {
 	Yellows       int      `json:"yellows"`
 	Work          Dir      `json:"work"`
 	Out           Dir      `json:"out"`
-	Profile       Dir      `json:"profile"`
-	ISOs          []ISO    `json:"isos"`
+	Cache         Dir      `json:"cache"`
+	ISOs          []ISO    `json:"images"`
 	Error         string   `json:"error,omitempty"`
 }
 
 // Gather builds an Info. withSizes walks work/ (slow on a big tree).
 func Gather(env paths.Env, withSizes bool) Info {
-	in := Info{Config: env.Config, Project: env.Project, Share: env.Share}
+	in := Info{Config: env.Config, Project: env.Project}
 	if env.Config == "" {
 		return in
 	}
@@ -70,7 +73,11 @@ func Gather(env paths.Env, withSizes bool) Info {
 	}
 	in.Name, in.Label, in.Edition, in.Arch = str("os.name"), str("os.label"), str("os.edition"), str("os.arch")
 	in.Bootmodes = strs(lookup(cfg, "os.bootmodes"))
-	in.Packages = len(strs(lookup(cfg, "pacman.packages")))
+	if c, _, err := engine.Load(env.Config); err == nil {
+		c.Defaults()
+		in.Distro, in.Release, in.Outputs, in.Layers = c.Build.Distro, c.Build.Release, c.Build.Outputs, len(c.Layers)
+		in.Packages = len(c.AllPackages())
+	}
 	in.LocalPackages = len(strs(lookup(cfg, "pacman.local_packages")))
 	if f, ok := lookup(cfg, "files").([]any); ok {
 		in.Files = len(f)
@@ -95,8 +102,12 @@ func Gather(env paths.Env, withSizes bool) Info {
 		}
 		return d
 	}
-	in.Work, in.Out, in.Profile = dir("work"), dir("out"), dir("profile")
-	isos, _ := filepath.Glob(filepath.Join(env.Project, "out", "*.iso"))
+	in.Work, in.Out, in.Cache = dir("work"), dir("out"), dir(".build-cache")
+	var isos []string
+	for _, pat := range []string{"*.iso", "*.img", "*.rootfs.tar.zst", "*.rootfs.squashfs", "*.oci.tar"} {
+		m, _ := filepath.Glob(filepath.Join(env.Project, "out", pat))
+		isos = append(isos, m...)
+	}
 	for _, p := range isos {
 		if fi, err := os.Stat(p); err == nil {
 			in.ISOs = append(in.ISOs, ISO{p, fi.Size(), fi.ModTime()})

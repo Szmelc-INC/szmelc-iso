@@ -168,10 +168,6 @@ func Run(env paths.Env) Report {
 		}
 	}
 
-	// toolkit + config.
-	if env.Share != "" {
-		add(Check{"project", "toolkit", OK, env.Share, ""})
-	}
 	if env.Config == "" {
 		add(Check{"project", "config", Info, "no config found from here", "szmelc-iso init <dir>   (or pass -C <project>)"})
 	} else {

@@ -1,12 +1,9 @@
 // Package runner builds and runs the subprocesses behind every action:
-// `make <target>` in the toolkit, or this binary re-invoked. The CLI runs
-// them in the foreground; the TUI runs them as jobs and streams their output.
+// this binary re-invoked. The TUI runs them as jobs and streams their output.
 package runner
 
 import (
-	"bufio"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -16,31 +13,13 @@ import (
 	"github.com/sernik77/szmelc-iso/internal/paths"
 )
 
-// Make returns the command for `make <target> [VAR=val…]` against env.
-func Make(env paths.Env, target string, vars ...string) *exec.Cmd {
-	args := []string{"-s", "--no-print-directory", "-C", env.Share, target}
-	if env.Config != "" {
-		args = append(args, "CONFIG="+env.Config)
-	}
-	if env.Project != "" {
-		args = append(args, "PROJECT="+env.Project)
-	}
-	if env.Bin != "" {
-		args = append(args, "SZMELC_BIN="+env.Bin)
-	}
-	args = append(args, vars...)
-	c := exec.Command("make", args...)
-	c.Env = Environ(env)
-	return c
-}
-
 // Self re-invokes this binary with args (used by the TUI command bar).
 func Self(env paths.Env, args ...string) *exec.Cmd {
 	bin := env.Bin
 	if bin == "" {
 		bin, _ = os.Executable()
 	}
-	full := []string{"--share", env.Share}
+	var full []string
 	if env.Config != "" {
 		full = append(full, "--config", env.Config)
 	}
@@ -54,9 +33,6 @@ func Environ(env paths.Env) []string {
 	e := os.Environ()
 	if env.Project != "" {
 		e = append(e, "SZMELC_PROJECT="+env.Project)
-	}
-	if env.Share != "" {
-		e = append(e, "SZMELC_SHARE="+env.Share)
 	}
 	return e
 }
@@ -88,33 +64,6 @@ func (t *Tail) Lines() []string {
 	return append([]string(nil), t.lines...)
 }
 
-// Foreground runs c attached to the terminal's stdin, tees stdout+stderr to
-// the terminal and keeps the last tailN lines for diagnosis. It returns the
-// exit code (0 on success).
-func Foreground(c *exec.Cmd, tailN int) (int, []string, error) {
-	tail := NewTail(tailN)
-	pr, pw := io.Pipe()
-	c.Stdin = os.Stdin
-	c.Stdout = pw
-	c.Stderr = pw
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		sc := bufio.NewScanner(pr)
-		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
-		for sc.Scan() {
-			line := sc.Text()
-			os.Stdout.WriteString(line + "\n")
-			tail.Add(StripANSI(line))
-		}
-		io.Copy(io.Discard, pr)
-	}()
-	err := c.Run()
-	pw.Close()
-	<-done
-	return ExitCode(err), tail.Lines(), startErr(err)
-}
-
 // ExitCode maps a Run/Wait error to a process exit code.
 func ExitCode(err error) int {
 	if err == nil {
@@ -128,15 +77,6 @@ func ExitCode(err error) int {
 		return ee.ExitCode()
 	}
 	return 1
-}
-
-// startErr returns err only when the process could not start at all.
-func startErr(err error) error {
-	var ee *exec.ExitError
-	if err == nil || errors.As(err, &ee) {
-		return nil
-	}
-	return err
 }
 
 // Detach starts c in a new session: its own process group (so the TUI can

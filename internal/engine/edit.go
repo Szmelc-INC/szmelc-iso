@@ -1154,29 +1154,6 @@ func oneLine(s string) string {
 	return s
 }
 
-func cmdEdit(op string, args []string) error {
-	need := 3
-	if op == "unset" {
-		need = 2
-	}
-	if len(args) != need {
-		if op == "unset" {
-			return fmt.Errorf("usage: %s <path> <key>", op)
-		}
-		return fmt.Errorf("usage: %s <path> <key> <value>", op)
-	}
-	val := ""
-	if need == 3 {
-		val = args[2]
-	}
-	msg, err := Edit(args[0], op, args[1], val)
-	if err != nil {
-		return err
-	}
-	fmt.Println(msg)
-	return nil
-}
-
 // dropPath deletes the value at a dotted key; an indexed segment ("files[1]")
 // drops the whole array, since removing one entry shifts the others.
 func dropPath(m map[string]any, key string) {

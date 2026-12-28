@@ -10,9 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
+
+	"github.com/sernik77/szmelc-iso/internal/distro"
+	"github.com/sernik77/szmelc-iso/internal/spec"
 )
 
 //go:embed all:templates
@@ -26,7 +30,8 @@ type Template struct {
 // Templates lists the starters, in menu order.
 var Templates = []Template{
 	{"base", "Base", "CLI live system: networking, a local package, overlay files and all three hooks. The best starting point."},
-	{"minimal", "Minimal", "Just base + linux + firmware. Nothing to remove; add what you need."},
+	{"minimal", "Minimal", "Only what boots and gets online. Works for every distribution."},
+	{"hybrid", "Hybrid", "A mutant: Debian userland on Arch's kernel, with Alpine and Fedora living in /strata."},
 	{"desktop", "Desktop (Xfce)", "Graphical live ISO: Xorg, Xfce, LightDM, PipeWire, Firefox and a 'live' sudo user."},
 }
 
@@ -37,10 +42,34 @@ type Options struct {
 	Name     string
 	Label    string
 	Edition  string
+	Distro   string // default arch
+	Release  string
+	Outputs  []string
 	Force    bool // allow a non-empty directory (existing files are never overwritten)
 }
 
-type data struct{ Name, Label, Edition, Slug string }
+type data struct {
+	Name, Label, Edition, Slug, Distro, DistroName, Release, Outputs string
+	Packages, Services                                               string
+}
+
+// starter is what a minimal system of each family needs to get online.
+var starter = map[string][2][]string{
+	"apk":    {{"linux-lts", "dhcpcd", "openssh", "nano"}, {"sshd"}},
+	"dnf":    {{"nano", "sudo", "openssh-server"}, {"NetworkManager"}},
+	"zypper": {{"nano", "sudo"}, {"NetworkManager"}},
+	"apt":    {{"network-manager", "nano", "sudo"}, {"NetworkManager"}},
+	"nix":    {{"nano", "git"}, {"openssh"}},
+	"xbps":   {{"NetworkManager", "dbus", "nano"}, {"dbus", "NetworkManager"}},
+}
+
+func tomlList(xs []string) string {
+	q := make([]string, len(xs))
+	for i, x := range xs {
+		q[i] = fmt.Sprintf("%q", x)
+	}
+	return "[" + strings.Join(q, ", ") + "]"
+}
 
 var nonAlnum = regexp.MustCompile(`[^a-z0-9]+`)
 
@@ -78,8 +107,33 @@ func Find(name string) (Template, bool) {
 
 // Create writes a new project and returns the files written (relative).
 func Create(o Options) ([]string, error) {
+	if o.Distro == "" {
+		o.Distro = "arch"
+	}
+	d0, err := distro.Get(o.Distro, nil)
+	if err != nil {
+		return nil, err
+	}
 	if o.Template == "" {
-		o.Template = "base"
+		o.Template = "minimal"
+		if o.Distro == "arch" {
+			o.Template = "base"
+		}
+	}
+	if o.Distro != "arch" && (o.Template == "base" || o.Template == "desktop") {
+		return nil, fmt.Errorf("the %s template is made for Arch; use --template minimal with --distro %s", o.Template, o.Distro)
+	}
+	if len(o.Outputs) == 0 {
+		o.Outputs = []string{"iso"}
+	}
+	for _, x := range o.Outputs {
+		if !slices.Contains(spec.Outputs, x) {
+			return nil, fmt.Errorf("unknown output %q (want %s)", x, strings.Join(spec.Outputs, ", "))
+		}
+	}
+	src := o.Template
+	if o.Template == "minimal" && o.Distro != "arch" {
+		src = "generic"
 	}
 	if _, ok := Find(o.Template); !ok {
 		return nil, fmt.Errorf("unknown template %q (have: %s)", o.Template, names())
@@ -103,10 +157,12 @@ func Create(o Options) ([]string, error) {
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 && !o.Force {
 		return nil, fmt.Errorf("%s is not empty (use --force to add a project into it; existing files are kept)", dir)
 	}
-	d := data{Name: o.Name, Label: o.Label, Edition: o.Edition, Slug: Slug(o.Name)}
+	d := data{Name: o.Name, Label: o.Label, Edition: o.Edition, Slug: Slug(o.Name),
+		Distro: o.Distro, DistroName: d0.Name, Release: o.Release, Outputs: tomlList(o.Outputs),
+		Packages: tomlList(starter[d0.Family][0]), Services: tomlList(starter[d0.Family][1])}
 
 	var written []string
-	for _, root := range []string{"templates/common", "templates/" + o.Template} {
+	for _, root := range []string{"templates/common", "templates/" + src} {
 		err := fs.WalkDir(tplFS, root, func(p string, e fs.DirEntry, err error) error {
 			if err != nil || e.IsDir() {
 				return err

@@ -1,121 +1,19 @@
-// szmelc-config — the single source of truth for reading SzmelcISO's TOML config.
-//
-// Why Go and not pure bash (per DESIGN.md line 13, "state the assumption inline"):
-// the anchor config needs array-of-tables, multiline literal strings, deep merge
-// and the `key!` replace rule. A correct-enough TOML reader in bash is a tar pit.
-// DESIGN.md already mandates Go for the TUI and `go` is present, so a tiny static
-// binary that both the CLI (Makefile) and the TUI shell out to adds no new
-// dependency and keeps "no logic lives only in the TUI" true.
-//
-// Everything the bash pipeline needs is exposed as an `emit` sub-output so bash
-// never has to parse TOML or JSON itself.
+// Package engine reads, merges, validates and edits szmelc configs. It is the
+// single source of truth for the config format; the CLI, the TUI and the
+// builder all go through it.
 package engine
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
 )
-
-const usage = `szmelc-iso config <command> [args]   (low-level engine)
-
-  resolve <path>              print the merged config as canonical JSON
-  merge   <path> [-o FILE]    collapse a config.d/ dir into one TOML document
-  split   <file> <outdir>     explode one TOML file into per-section files
-  get     <path> <dotted.key> print a single scalar value
-  validate <path>             run static checks (red = broken, yellow = suspect)
-  outline <path>              JSON rows for the TUI: value, verbose detail,
-                              validation level, and the file+line that set each
-                              key (so an editor can jump straight to it)
-  project <path>              print the project dir (overlay/, pkgbuilds/, work/, out/)
-  set     <path> <key> <val>  set a value in place (comments survive)
-  unset   <path> <key>        remove a key
-  add     <path> <key> <val>  append to an array
-  rm      <path> <key> <val>  remove one element from an array
-  emit    <path> <what>       derived output for the build pipeline, where <what>:
-              profiledef        archiso profiledef.sh
-              packages          repo packages, one per line
-              local-packages    locally-built packages, one per line
-              files             [[files]] entries as  src<TAB>dst<TAB>mode
-              repos             [[pacman.repos]] as    name<TAB>server
-              bootmodes         space-separated bootmode list
-              env               KEY=value lines for hook environment
-              hook <name>       resolved hook body (inline text or file contents)
-
-<path> is either a single .toml file or a directory whose *.toml files are
-deep-merged in lexical order.
-
-Exit codes: 0 success, 1 runtime/validation failure, 2 usage error.
-`
-
-// usageError marks bad invocation (wrong args, unknown target): exit 2, distinct
-// from runtime/validation failure (exit 1).
-type usageError struct{ msg string }
-
-func (e *usageError) Error() string { return e.msg }
-
-func usageErr(format string, a ...any) error {
-	return &usageError{msg: fmt.Sprintf(format, a...)}
-}
-
-// Run dispatches one engine sub-command (the old standalone `szmelc-config`
-// argv, minus the program name) and returns a process exit code. It is mounted
-// under `szmelc-iso config ...`, and the bash pipeline calls it that way.
-func Run(args []string) int {
-	if len(args) < 1 {
-		fmt.Fprint(os.Stderr, usage)
-		return 2
-	}
-	var err error
-	switch args[0] {
-	case "resolve":
-		err = cmdResolve(args[1:])
-	case "merge":
-		err = cmdMerge(args[1:])
-	case "split":
-		err = cmdSplit(args[1:])
-	case "get":
-		err = cmdGet(args[1:])
-	case "validate":
-		err = cmdValidate(args[1:])
-	case "outline":
-		err = cmdOutline(args[1:])
-	case "emit":
-		err = cmdEmit(args[1:])
-	case "project":
-		err = cmdProject(args[1:])
-	case "set", "unset", "add", "rm":
-		err = cmdEdit(args[0], args[1:])
-	case "-h", "--help", "help":
-		fmt.Print(usage)
-		return 0
-	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", args[0], usage)
-		return 2
-	}
-	if errors.Is(err, ErrInvalid) {
-		return 1 // findings already printed
-	}
-	if err != nil {
-		var ue *usageError
-		if errors.As(err, &ue) {
-			fmt.Fprintln(os.Stderr, "szmelc-iso config: "+err.Error())
-			return 2
-		}
-		fmt.Fprintln(os.Stderr, "szmelc-iso config: "+err.Error())
-		return 1
-	}
-	return 0
-}
 
 // ---------------------------------------------------------------------------
 // Loading + merging
@@ -370,235 +268,6 @@ func getTableSlice(m map[string]any, dotted string) []map[string]any {
 	return out
 }
 
-var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
-
-func slug(s string) string {
-	s = strings.ToLower(s)
-	s = slugRe.ReplaceAllString(s, "-")
-	return strings.Trim(s, "-")
-}
-
-// ---------------------------------------------------------------------------
-// Commands
-// ---------------------------------------------------------------------------
-
-func cmdResolve(args []string) error {
-	if len(args) != 1 {
-		return usageErr("usage: resolve <path>")
-	}
-	cfg, _, err := resolveConfig(args[0])
-	if err != nil {
-		return err
-	}
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(cfg)
-}
-
-func cmdMerge(args []string) error {
-	var out string
-	var path string
-	for i := 0; i < len(args); i++ {
-		if args[i] == "-o" {
-			if i+1 >= len(args) || out != "" {
-				return usageErr("usage: merge <path> [-o FILE]")
-			}
-			out = args[i+1]
-			i++
-			continue
-		}
-		if path != "" || strings.HasPrefix(args[i], "-") {
-			return usageErr("usage: merge <path> [-o FILE]")
-		}
-		path = args[i]
-	}
-	if path == "" {
-		return usageErr("usage: merge <path> [-o FILE]")
-	}
-	cfg, _, err := resolveConfig(path)
-	if err != nil {
-		return err
-	}
-	var buf bytes.Buffer
-	buf.WriteString("# Generated by `szmelc-iso config merge`. Deep-merged in lexical order.\n\n")
-	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-		return err
-	}
-	if out == "" || out == "-" {
-		_, err = os.Stdout.Write(buf.Bytes())
-		return err
-	}
-	return os.WriteFile(out, buf.Bytes(), 0o644)
-}
-
-// splitSections is the fixed set of top-level sections we know how to explode.
-var splitSections = []string{"os", "build", "pacman", "software", "live", "nix", "layers", "files", "hooks"}
-
-func cmdSplit(args []string) error {
-	if len(args) != 2 {
-		return usageErr("usage: split <file> <outdir>")
-	}
-	cfg, _, err := resolveConfig(args[0])
-	if err != nil {
-		return err
-	}
-	outdir := args[1]
-	if err := os.MkdirAll(outdir, 0o755); err != nil {
-		return err
-	}
-	// Deterministic, lexical-friendly numeric prefixes so a later re-merge
-	// reproduces the same order.
-	order := map[string]string{"os": "10", "build": "15", "pacman": "20", "software": "25", "live": "30", "nix": "35", "layers": "40", "files": "50", "hooks": "60"}
-	wrote := 0
-	for _, sec := range splitSections {
-		v, ok := cfg[sec]
-		if !ok {
-			continue
-		}
-		var buf bytes.Buffer
-		fmt.Fprintf(&buf, "# %s — generated by `szmelc-iso config split`\n\n", sec)
-		if err := toml.NewEncoder(&buf).Encode(map[string]any{sec: v}); err != nil {
-			return err
-		}
-		name := fmt.Sprintf("%s-%s.toml", order[sec], sec)
-		if err := os.WriteFile(filepath.Join(outdir, name), buf.Bytes(), 0o644); err != nil {
-			return err
-		}
-		wrote++
-	}
-	// Anything we don't have a dedicated bucket for still needs a home.
-	rest := map[string]any{}
-	for k, v := range cfg {
-		if _, known := order[k]; !known {
-			rest[k] = v
-		}
-	}
-	if len(rest) > 0 {
-		var buf bytes.Buffer
-		buf.WriteString("# misc — generated by `szmelc-iso config split`\n\n")
-		if err := toml.NewEncoder(&buf).Encode(rest); err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(outdir, "90-misc.toml"), buf.Bytes(), 0o644); err != nil {
-			return err
-		}
-		wrote++
-	}
-	fmt.Fprintf(os.Stderr, "wrote %d files to %s\n", wrote, outdir)
-	return nil
-}
-
-func cmdGet(args []string) error {
-	if len(args) != 2 {
-		return usageErr("usage: get <path> <dotted.key>")
-	}
-	cfg, _, err := resolveConfig(args[0])
-	if err != nil {
-		return err
-	}
-	v, ok := getPath(cfg, args[1])
-	if !ok {
-		return fmt.Errorf("key not found: %s", args[1])
-	}
-	switch t := v.(type) {
-	case string:
-		fmt.Println(t)
-	case []any:
-		for _, e := range t {
-			fmt.Println(e)
-		}
-	default:
-		b, _ := json.Marshal(t)
-		fmt.Println(string(b))
-	}
-	return nil
-}
-
-func cmdEmit(args []string) error {
-	if len(args) < 2 || len(args) > 3 {
-		return usageErr("usage: emit <path> <what> [name]")
-	}
-	if len(args) == 3 && args[1] != "hook" {
-		return usageErr("usage: emit <path> %s", args[1])
-	}
-	cfg, srcFiles, err := resolveConfig(args[0])
-	if err != nil {
-		return err
-	}
-	what := args[1]
-	switch what {
-	case "profiledef":
-		return emitProfiledef(cfg, srcFiles)
-	case "packages":
-		for _, p := range getStringSlice(cfg, "pacman.packages") {
-			fmt.Println(p)
-		}
-	case "local-packages":
-		for _, p := range getStringSlice(cfg, "pacman.local_packages") {
-			fmt.Println(p)
-		}
-	case "files":
-		for _, f := range getTableSlice(cfg, "files") {
-			src, _ := f["src"].(string)
-			dst, _ := f["dst"].(string)
-			mode, _ := f["mode"].(string)
-			fmt.Printf("%s\t%s\t%s\n", src, dst, mode)
-		}
-	case "repos":
-		for _, r := range getTableSlice(cfg, "pacman.repos") {
-			name, _ := r["name"].(string)
-			server, _ := r["server"].(string)
-			fmt.Printf("%s\t%s\n", name, server)
-		}
-	case "bootmodes":
-		fmt.Println(strings.Join(getStringSlice(cfg, "os.bootmodes"), " "))
-	case "env":
-		emitEnv(cfg)
-	case "hook":
-		if len(args) != 3 {
-			return usageErr("usage: emit <path> hook <name>")
-		}
-		body, err := resolveHook(cfg, args[2], srcFiles[0])
-		if err != nil {
-			return err
-		}
-		fmt.Print(body)
-	default:
-		return usageErr("unknown emit target %q", what)
-	}
-	return nil
-}
-
-func emitEnv(cfg map[string]any) {
-	pairs := [][2]string{
-		{"OS_NAME", str(cfg, "os.name")},
-		{"OS_LABEL", str(cfg, "os.label")},
-		{"OS_EDITION", str(cfg, "os.edition")},
-		{"OS_ARCH", firstNonEmpty(str(cfg, "os.arch"), "x86_64")},
-	}
-	for _, p := range pairs {
-		if p[1] == "" {
-			continue
-		}
-		fmt.Printf("%s=%s\n", p[0], shellQuote(p[1]))
-	}
-}
-
-func str(m map[string]any, k string) string { s, _ := getString(m, k); return s }
-
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // resolveHook returns the hook body: inline text is returned verbatim; a value
 // that names an existing file (resolved relative to the config dir) returns that
 // file's contents. An unset hook returns "".
@@ -643,92 +312,62 @@ func looksLikePath(s string) bool {
 	return strings.HasSuffix(t, ".sh") && !strings.ContainsAny(t, " \t|&;$()")
 }
 
-// ---------------------------------------------------------------------------
-// profiledef.sh
-// ---------------------------------------------------------------------------
+func str(m map[string]any, k string) string { s, _ := getString(m, k); return s }
 
-func emitProfiledef(cfg map[string]any, srcFiles []string) error {
-	name := firstNonEmpty(str(cfg, "os.name"), "SzmelcOS")
-	label := firstNonEmpty(str(cfg, "os.label"), strings.ToUpper(slug(name)))
-	arch := firstNonEmpty(str(cfg, "os.arch"), "x86_64")
-	id := slug(name)
-	if id == "" {
-		id = "szmelc"
-	}
-
-	bootmodes := getStringSlice(cfg, "os.bootmodes")
-	if len(bootmodes) == 0 {
-		bootmodes = []string{"bios.syslinux", "uefi.systemd-boot"}
-	}
-	bm := make([]string, len(bootmodes))
-	for i, b := range bootmodes {
-		bm[i] = shellQuote(b)
-	}
-
-	var fp bytes.Buffer
-	// archiso's own baseline permissions, kept so a stock profile still works.
-	fp.WriteString("  [\"/etc/shadow\"]=\"0:0:400\"\n")
-	fp.WriteString("  [\"/etc/gshadow\"]=\"0:0:400\"\n")
-	fp.WriteString("  [\"/root\"]=\"0:0:750\"\n")
-	fp.WriteString("  [\"/root/.automated_script.sh\"]=\"0:0:755\"\n")
-	fp.WriteString("  [\"/root/.gnupg\"]=\"0:0:700\"\n")
-	// Only claim the first-boot script when the hook that generates it is set —
-	// archiso chmods every file_permissions entry and a missing target is fatal.
-	if v, ok := getString(cfg, "hooks.on_first_boot"); ok && strings.TrimSpace(v) != "" {
-		fp.WriteString("  [\"/etc/systemd/system/szmelc-firstboot.sh\"]=\"0:0:755\"\n")
-	}
-	for _, f := range getTableSlice(cfg, "files") {
-		dst, _ := f["dst"].(string)
-		mode, _ := f["mode"].(string)
-		if dst == "" || mode == "" {
-			continue
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
 		}
-		// Values are bash-quoted: mkarchiso sources this file.
-		fmt.Fprintf(&fp, "  [%s]=%s\n", shellQuote(dst), shellQuote("0:0:"+strings.TrimLeft(mode, "0")))
 	}
+	return ""
+}
 
-	tmpl := `#!/usr/bin/env bash
-# shellcheck disable=SC2034
-#
-# Generated by szmelc-iso from:
-%s#
-# Regenerate with:  make profile   (do not hand-edit)
-
-iso_name=%s
-iso_label=%s
-iso_publisher=%s
-iso_application=%s
-iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%%s)}" +%%Y.%%m.%%d)"
-install_dir=%s
-buildmodes=('iso')
-bootmodes=(%s)
-arch=%s
-pacman_conf="pacman.conf"
-airootfs_image_type="squashfs"
-airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
-bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--long' '-19')
-file_permissions=(
-%s)
-`
-	var srcComment bytes.Buffer
-	for _, f := range srcFiles {
-		fmt.Fprintf(&srcComment, "#   %s\n", strings.ReplaceAll(f, "\n", " "))
+// MergeTOML renders the merged config as one TOML document.
+func MergeTOML(path string) ([]byte, error) {
+	cfg, _, err := resolveConfig(path)
+	if err != nil {
+		return nil, err
 	}
+	var buf bytes.Buffer
+	buf.WriteString("# Merged by szmelc-iso.\n\n")
+	err = toml.NewEncoder(&buf).Encode(cfg)
+	return buf.Bytes(), err
+}
 
-	// mkarchiso requires install_dir to match ^[a-z0-9]+$ (no dashes).
-	installDir := strings.ReplaceAll(id, "-", "")
-	if installDir == "" {
-		installDir = "arch"
+// Split explodes a config into one file per section below outdir and returns
+// the files written. Merging outdir gives the same config back.
+func Split(path, outdir string) ([]string, error) {
+	cfg, _, err := resolveConfig(path)
+	if err != nil {
+		return nil, err
 	}
-	out := fmt.Sprintf(tmpl,
-		srcComment.String(),
-		shellQuote(id), shellQuote(label),
-		shellQuote(name+" <https://szmelc.com>"), shellQuote(name+" live / rescue medium"),
-		shellQuote(installDir),
-		strings.Join(bm, " "),
-		shellQuote(arch),
-		fp.String(),
-	)
-	_, err := os.Stdout.WriteString(out)
-	return err
+	if m, _ := filepath.Glob(filepath.Join(outdir, "*.toml")); len(m) > 0 {
+		return nil, fmt.Errorf("%s already contains .toml files; splitting into it would mix two configs", outdir)
+	}
+	if err := os.MkdirAll(outdir, 0o755); err != nil {
+		return nil, err
+	}
+	var wrote []string
+	n := 10
+	write := func(sec string, v any) error {
+		var buf bytes.Buffer
+		if err := toml.NewEncoder(&buf).Encode(map[string]any{sec: v}); err != nil {
+			return err
+		}
+		f := filepath.Join(outdir, fmt.Sprintf("%d-%s.toml", n, sec))
+		n += 5
+		wrote = append(wrote, f)
+		return os.WriteFile(f, buf.Bytes(), 0o644)
+	}
+	done := map[string]bool{}
+	for _, sec := range append([]string{"os", "build", "pacman", "software", "live", "nix", "layers", "files", "hooks"}, sortedKeys(cfg)...) {
+		if v, ok := cfg[sec]; ok && !done[sec] {
+			done[sec] = true
+			if err := write(sec, v); err != nil {
+				return wrote, err
+			}
+		}
+	}
+	return wrote, nil
 }

@@ -1,0 +1,41 @@
+# {{.Name}} — a hybrid of several distributions, built by szmelc-iso.
+# Manual: `szmelc-iso docs hybrids`
+
+[os]
+name    = "{{.Name}}"
+label   = "{{.Label}}"        # volume label, <= 11 chars
+edition = "{{.Edition}}"
+arch    = "x86_64"
+
+[build]
+distro  = "debian"            # the base system you log in to
+outputs = {{.Outputs}}
+
+[software]
+packages = ["network-manager", "nano", "sudo"]
+services = ["NetworkManager"]
+
+# Boot Arch's kernel instead of Debian's.
+[[layers]]
+name   = "archkernel"
+distro = "arch"
+mode   = "kernel"
+
+# A complete Alpine in /strata/alpine; `apk` and `figlet` work from the base.
+[[layers]]
+name     = "alpine"
+distro   = "alpine"
+mode     = "strata"
+packages = ["figlet"]
+expose   = ["apk", "figlet"]
+
+[[layers]]
+name   = "fedora"
+distro = "fedora"
+mode   = "strata"
+expose = ["rpm", "dnf5"]
+
+[hooks]
+on_first_boot = '''
+  figlet "$OS_NAME"
+'''

@@ -2,493 +2,542 @@ package tui
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sernik77/szmelc-iso/docs"
 	"github.com/sernik77/szmelc-iso/internal/engine"
 )
 
 const (
-	minW = 64
-	minH = 18
+	tabsY = 1 // screen row of the tab bar
+	bodyY = 2 // first screen row of the panes
+	minW  = 64
+	minH  = 16
 )
 
-type layout struct {
-	menuW, prevW    int
-	bodyTop, bodyH  int
-	logTop, logH    int
-	suggTop, suggH  int
-	cmdTop, footTop int
+// --- text helpers ------------------------------------------------------------------
+
+func cutTo(s string, w int) string {
+	if w <= 0 {
+		return ""
+	}
+	return ansi.Truncate(s, w, "…")
 }
 
-func (m Model) logHeight() int {
-	if !m.showLog {
-		return 0
+func pad(s string, w int) string {
+	if n := w - ansi.StringWidth(s); n > 0 {
+		return s + strings.Repeat(" ", n)
 	}
-	h := m.h * 38 / 100
-	if h < 6 {
-		h = 6
-	}
-	return h
+	return s
 }
 
-func (m Model) layout() layout {
-	var l layout
-	l.footTop = m.h - 1
-	l.cmdTop = m.h - 2
-	l.suggH = 0
-	if m.focus == focusCmd {
-		l.suggH = len(m.sugg)
+// fit makes s exactly w cells wide.
+func fit(s string, w int) string { return pad(cutTo(s, w), w) }
+
+func wrapLines(s string, w int) []string {
+	if s == "" {
+		return nil
 	}
-	l.suggTop = l.cmdTop - l.suggH
-	l.logH = m.logHeight()
-	l.bodyTop = 1
-	l.bodyH = l.suggTop - l.bodyTop - l.logH
-	if l.bodyH < 6 {
-		l.logH -= 6 - l.bodyH
-		if l.logH < 0 {
-			l.logH = 0
+	return strings.Split(ansi.Wrap(s, max(8, w), " /-,"), "\n")
+}
+
+func styled(st lipgloss.Style, ls []string) []string {
+	out := make([]string, len(ls))
+	for i, l := range ls {
+		out[i] = st.Render(l)
+	}
+	return out
+}
+
+// window returns at most h lines of ls around index at.
+func window(ls []string, at, h int) []string {
+	if len(ls) <= h {
+		return ls
+	}
+	off := max(0, min(at-h/2, len(ls)-h))
+	return ls[off : off+h]
+}
+
+func human(n int64) string {
+	f := float64(n)
+	for _, u := range []string{"B", "KiB", "MiB", "GiB"} {
+		if f < 1024 || u == "GiB" {
+			if u == "B" {
+				return fmt.Sprintf("%d B", n)
+			}
+			return fmt.Sprintf("%.1f %s", f, u)
 		}
-		l.bodyH = l.suggTop - l.bodyTop - l.logH
+		f /= 1024
 	}
-	l.logTop = l.bodyTop + l.bodyH
-	l.menuW = m.w * 46 / 100
-	if l.menuW < 40 {
-		l.menuW = 40
-	}
-	if l.menuW > 64 {
-		l.menuW = 64
-	}
-	l.prevW = m.w - l.menuW
-	return l
+	return ""
 }
 
-// View renders the whole screen.
+// --- geometry ----------------------------------------------------------------------
+
+func (m *Model) stacked() bool { return m.w < 92 }
+func (m *Model) bodyH() int    { return max(6, m.h-bodyY-1) }
+func (m *Model) listW() int {
+	if m.stacked() {
+		return m.w
+	}
+	if m.page == pgDocs {
+		return 34
+	}
+	return m.w * 46 / 100
+}
+func (m *Model) listH() int {
+	if m.stacked() {
+		return m.bodyH() * 55 / 100
+	}
+	return m.bodyH()
+}
+
+// pane draws a titled box of exactly w × h cells.
+func (m *Model) pane(title, corner string, body []string, w, h int, focus bool) []string {
+	line := lipgloss.NewStyle().Foreground(m.st.P.Line)
+	if focus {
+		line = lipgloss.NewStyle().Foreground(m.st.P.AccentText)
+	}
+	t := ""
+	if title != "" {
+		t = " " + cutTo(title, max(1, w-8)) + " "
+	}
+	c := ""
+	if corner != "" && ansi.StringWidth(t)+ansi.StringWidth(corner)+6 < w {
+		c = " " + corner + " "
+	}
+	fill := max(0, w-3-ansi.StringWidth(t)-ansi.StringWidth(c)-1)
+	out := []string{line.Render("╭─") + m.st.Heading.Render(t) + line.Render(strings.Repeat("─", fill)) + m.st.Muted.Render(c) + line.Render("─╮")}
+	for i := 0; i < h-2; i++ {
+		l := ""
+		if i < len(body) {
+			l = body[i]
+		}
+		out = append(out, line.Render("│")+fit(l, w-2)+line.Render("│"))
+	}
+	return append(out, line.Render("╰"+strings.Repeat("─", w-2)+"╯"))
+}
+
+// --- the screen --------------------------------------------------------------------
+
 func (m Model) View() string {
 	if m.quitting {
 		return ""
 	}
 	if m.w < minW || m.h < minH {
-		return fmt.Sprintf("szmelc-iso needs at least %dx%d — this terminal is %dx%d.\nEnlarge it, or use the CLI: szmelc-iso --help", minW, minH, m.w, m.h)
+		return fmt.Sprintf("szmelc-iso needs at least %d×%d cells\n(this terminal: %d×%d)\n\nq quits", minW, minH, m.w, m.h)
 	}
-	l := m.layout()
-	parts := []string{m.headerView()}
-	if m.modal != nil {
-		parts = append(parts, m.modalView(m.w, l.bodyH+l.logH))
+	p := &m
+	lines := []string{p.headerLine(), p.tabsLine()}
+	left := p.listPane(p.listW(), p.listH())
+	if p.stacked() {
+		lines = append(append(lines, left...), p.detailPane(p.w, p.bodyH()-p.listH())...)
 	} else {
-		parts = append(parts, lipgloss.JoinHorizontal(lipgloss.Top, m.menuView(l.menuW, l.bodyH), m.previewView(l.prevW, l.bodyH)))
-		if l.logH > 0 {
-			parts = append(parts, m.logView(m.w, l.logH))
+		right := p.detailPane(p.w-p.listW(), p.bodyH())
+		for i := range left {
+			lines = append(lines, left[i]+right[i])
 		}
 	}
-	if l.suggH > 0 {
-		parts = append(parts, m.suggView(m.w))
+	lines = append(lines, p.footerLine())
+	if x := p.top(); x != nil {
+		lines = p.overlay(lines, x)
 	}
-	parts = append(parts, m.cmdView(m.w), m.footerView(m.w))
-	return strings.Join(parts, "\n")
+	return strings.Join(lines, "\n")
 }
 
-func (m Model) headerView() string {
-	left := m.st.Title.Render("szmelc-iso")
-	if m.env.Config == "" {
-		left += " " + m.st.Silver.Render("no project open")
-	} else if m.cfg != nil {
-		name, _ := m.value("os.name")
-		ed, _ := m.value("os.edition")
-		left += " " + m.st.Silver.Render(fmt.Sprint(orDash(name))) + m.st.Muted.Render(" · "+fmt.Sprint(orDash(ed))+" · "+short(m.env.Project))
+func (m *Model) headerLine() string {
+	l := m.st.Title.Render("szmelc-iso")
+	if m.hasProject() {
+		name := m.conf.OS.Name
+		if name == "" {
+			name = "(unnamed)"
+		}
+		c := m.conf
+		c.Defaults()
+		l += m.st.Bar.Render("  "+name+" ") + m.st.BarDim.Render(" "+c.Build.Distro+" · "+c.OS.Arch+" · "+strings.Join(c.Build.Outputs, "+")+" ")
+	} else {
+		l += m.st.BarDim.Render("  no project open ")
 	}
-	var right []string
-	if m.job != nil {
-		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-		el := time.Since(m.job.start).Round(time.Second)
-		right = append(right, m.st.Hi.Render(" "+frames[m.spin%len(frames)]+" "+truncate(m.job.title, 24)+" "+el.String()+" "))
-	}
-	if m.env.Config != "" {
+	r := ""
+	if j := m.job; j != nil && !j.finished() {
+		_, now, total, title := j.progress()
+		t := time.Since(j.started).Round(time.Second).String()
+		if total > 0 {
+			r = m.st.Hi.Render(fmt.Sprintf(" %d/%d %s  %s ", now, total, cutTo(title, 34), t))
+		} else {
+			r = m.st.Hi.Render(" " + j.title + "  " + t + " ")
+		}
+	} else if m.hasProject() {
 		reds, yellows := engine.Counts(m.findings)
+		if m.loadErr != nil || m.planErr != nil {
+			reds++
+		}
 		switch {
-		case m.loadErr != nil:
-			right = append(right, m.st.BadgeRed.Render("config error"))
-		case reds+yellows == 0:
-			right = append(right, m.st.BadgeOK.Render("✓ clean"))
+		case reds > 0:
+			r = m.st.BadgeRed.Render(fmt.Sprintf("%d to fix", reds))
+		case yellows > 0:
+			r = m.st.BadgeYellow.Render(fmt.Sprintf("%d warnings", yellows))
 		default:
-			if reds > 0 {
-				right = append(right, m.st.BadgeRed.Render(fmt.Sprintf("✗ %d", reds)))
-			}
-			if yellows > 0 {
-				right = append(right, m.st.BadgeYellow.Render(fmt.Sprintf("! %d", yellows)))
-			}
+			r = m.st.BadgeOK.Render("ready")
 		}
 	}
-	r := strings.Join(right, " ")
-	gap := m.w - lipgloss.Width(left) - lipgloss.Width(r)
-	if gap < 1 {
-		left = truncate(left, m.w-lipgloss.Width(r)-1)
-		gap = 1
+	gap := m.w - ansi.StringWidth(l) - ansi.StringWidth(r)
+	if gap < 0 {
+		return fit(l, m.w)
 	}
-	return left + strings.Repeat(" ", gap) + r
+	return l + m.st.Bar.Render(strings.Repeat(" ", gap)) + r
 }
 
-func orDash(v any) any {
-	if v == nil {
-		return "—"
-	}
-	return v
-}
+func tabLabel(i page) string { return fmt.Sprintf(" %d %s ", i+1, pageNames[i]) }
 
-func (m Model) box(title string, w, h int, focused bool, body []string) string {
-	st := m.st.Border
-	if focused {
-		st = m.st.BorderFocus
-	}
-	inner := h - 2
-	for len(body) < inner {
-		body = append(body, "")
-	}
-	if len(body) > inner {
-		body = body[:inner]
-	}
-	for i := range body {
-		body[i] = pad(truncate(body[i], w-4), w-4)
-	}
-	out := st.Width(w-2).Padding(0, 1).Render(strings.Join(body, "\n"))
-	// put the title into the top border
-	if title != "" {
-		lines := strings.Split(out, "\n")
-		t := " " + title + " "
-		tw := lipgloss.Width(t)
-		if tw < w-4 {
-			bc := m.st.P.Line
-			if focused {
-				bc = m.st.P.AccentText
-			}
-			border := lipgloss.NewStyle().Foreground(bc)
-			lines[0] = border.Render("╭─") + m.st.Heading.Render(t) + border.Render(strings.Repeat("─", w-4-tw)+"─╮")
+func (m *Model) tabsLine() string {
+	var b strings.Builder
+	for i := page(0); i < nPages; i++ {
+		switch {
+		case i == m.page:
+			b.WriteString(m.st.Selected.Render(tabLabel(i)))
+		case !m.hasProject() && i != pgDocs && i != pgOverview:
+			b.WriteString(m.st.Muted.Render(tabLabel(i)))
+		default:
+			b.WriteString(m.st.Silver.Render(tabLabel(i)))
 		}
-		out = strings.Join(lines, "\n")
+	}
+	return fit(b.String(), m.w)
+}
+
+var levelMark = map[string]string{"red": "✗", "yellow": "!", "ok": "✓", "run": "●", "wait": "·"}
+
+func (m *Model) mark(level string) string {
+	c := levelMark[level]
+	switch level {
+	case "red":
+		return m.st.Red.Render(c)
+	case "yellow":
+		return m.st.Yellow.Render(c)
+	case "ok":
+		return m.st.Green.Render(c)
+	case "run":
+		return m.st.Key.Render(c)
+	case "wait":
+		return m.st.Muted.Render(c)
+	}
+	return " "
+}
+
+func (m *Model) listPane(w, h int) []string {
+	rs := m.rows()
+	in := w - 2
+	lw := 0
+	for _, r := range rs {
+		if !r.header && r.value != "" {
+			lw = max(lw, min(ansi.StringWidth(r.label), in*55/100))
+		}
+	}
+	var body []string
+	end := min(len(rs), m.off[m.page]+h-2)
+	for i := m.off[m.page]; i < end; i++ {
+		r := rs[i]
+		if r.header {
+			t := " " + r.label + " "
+			body = append(body, m.st.Heading.Render(t)+lipgloss.NewStyle().Foreground(m.st.P.Line).Render(strings.Repeat("─", max(0, in-ansi.StringWidth(t)-1))))
+			continue
+		}
+		label, value := cutTo(r.label, in-4), ""
+		if r.value != "" {
+			label = fit(r.label, lw)
+			value = cutTo(r.value, max(0, in-lw-6))
+		}
+		if i == m.cur[m.page] {
+			mk := " "
+			if r.level != "" {
+				mk = levelMark[r.level]
+			}
+			body = append(body, m.st.Selected.Render(fit(" "+mk+" "+label+"  "+value, in)))
+			continue
+		}
+		body = append(body, " "+m.mark(r.level)+" "+m.st.Silver.Render(label)+"  "+m.st.Muted.Render(value))
+	}
+	if len(rs) == 0 {
+		body = []string{"", m.st.Muted.Render("   nothing matches")}
+	}
+	title := pageNames[m.page]
+	if m.typing || m.filter != "" {
+		title += "  /" + m.filter
+		if m.typing {
+			title += "▏"
+		}
+	}
+	corner := ""
+	if len(rs) > h-2 {
+		corner = fmt.Sprintf("%d/%d", m.cur[m.page]+1, len(rs))
+	}
+	return m.pane(title, corner, body, w, h, m.top() == nil)
+}
+
+func (m *Model) detailPane(w, h int) []string {
+	if m.page == pgBuild && m.hasProject() {
+		return m.logPane(w, h)
+	}
+	r, ok := m.row()
+	if !ok {
+		return m.pane("", "", nil, w, h, false)
+	}
+	in := w - 4
+	var body []string
+	title := r.label
+	switch {
+	case strings.HasPrefix(r.key, "doc:"):
+		body = m.docLines(strings.TrimPrefix(r.key, "doc:"), in)
+	case r.detail == "" && r.key != "":
+		body = m.keyDetail(r, in)
+	default:
+		body = styled(m.st.Silver, wrapLines(r.detail, in))
+		body = append(body, m.findingLines(r.key, in)...)
+	}
+	maxOff := max(0, len(body)-(h-2))
+	m.detOff = min(m.detOff, maxOff)
+	corner := ""
+	if maxOff > 0 {
+		corner = fmt.Sprintf("%d%%", 100*m.detOff/maxOff)
+	}
+	vis := body[m.detOff:min(len(body), m.detOff+h-2)]
+	out := make([]string, len(vis))
+	for i, l := range vis {
+		out[i] = " " + l
+	}
+	return m.pane(title, corner, out, w, h, false)
+}
+
+func (m *Model) findingLines(key string, w int) []string {
+	var out []string
+	if key == "" {
+		return nil
+	}
+	for _, f := range m.findings {
+		if f.Key == key || strings.HasPrefix(f.Key, key+".") || strings.HasPrefix(f.Key, key+"[") {
+			st := m.st.Yellow
+			if f.Level == "red" {
+				st = m.st.Red
+			}
+			out = append(append(out, ""), styled(st, wrapLines(levelMark[f.Level]+" "+f.Msg, w))...)
+		}
 	}
 	return out
 }
 
-func (m *Model) ensureVisible(h int) {
-	if m.cursor < m.off {
-		m.off = m.cursor
-	}
-	if m.cursor >= m.off+h {
-		m.off = m.cursor - h + 1
-	}
-	if m.off > 0 && m.cursor > 0 && m.items[m.cursor-1].kind == itemHeader && m.cursor-1 < m.off {
-		m.off = m.cursor - 1
-	}
-	if m.off < 0 {
-		m.off = 0
-	}
-}
-
-func (m Model) menuView(w, h int) string {
-	inner := h - 2
-	iw := w - 4
-	labelW := 0
-	for _, it := range m.items {
-		if it.kind != itemHeader && len(it.label) > labelW {
-			labelW = len(it.label)
-		}
-	}
-	labelW += 3
-	if labelW > iw/2+4 {
-		labelW = iw/2 + 4
-	}
-	var rows []string
-	for i := m.off; i < len(m.items) && len(rows) < inner; i++ {
-		it := m.items[i]
-		if it.kind == itemHeader {
-			rule := strings.Repeat("─", max(0, iw-lipgloss.Width(it.label)-2))
-			rows = append(rows, m.st.Muted.Render(strings.ToUpper(it.label)+" "+rule))
-			continue
-		}
-		glyph := "  "
-		lvl := ""
-		if it.kind == itemConfig {
-			lvl = m.levelFor(it.key)
-		}
-		switch lvl {
-		case "red":
-			glyph = "✗ "
-		case "yellow":
-			glyph = "! "
-		}
-		label := pad(truncate(it.label, labelW-1), labelW)
-		val := m.summary(it)
-		if it.kind == itemAction || it.kind == itemFn {
-			val = ""
-		}
-		val = truncate(val, iw-labelW-2)
-		if i == m.cursor {
-			row := pad(glyph+label+val, iw)
-			if m.focus == focusMenu {
-				rows = append(rows, m.st.Selected.Render(row))
-			} else {
-				rows = append(rows, m.st.SelectedDim.Render(row))
-			}
-			continue
-		}
-		g := glyph
-		switch lvl {
-		case "red":
-			g = m.st.Red.Render(glyph)
-			label = m.st.Red.Render(label)
-		case "yellow":
-			g = m.st.Yellow.Render(glyph)
-			label = m.st.Yellow.Render(label)
-		}
-		if it.kind == itemAction {
-			label = m.st.Key.Render(label)
-		}
-		rows = append(rows, g+label+m.st.Silver.Render(val))
-	}
-	title := "Configuration"
-	if m.env.Config == "" {
-		title = "Welcome"
-	}
-	if extra := len(m.items) - (m.off + inner); extra > 0 {
-		title += fmt.Sprintf(" ↓%d", extra)
-	}
-	return m.box(title, w, h, m.focus == focusMenu, rows)
-}
-
-func (m Model) previewView(w, h int) string {
-	iw := w - 4
+// keyDetail explains a setting: value, meaning, allowed values, origin.
+func (m *Model) keyDetail(r row, w int) []string {
+	ki, _ := engine.Lookup(r.key)
 	var out []string
-	add := func(s ...string) { out = append(out, s...) }
-	wrapS := func(s string, st lipgloss.Style) {
-		for _, l := range strings.Split(wrapText(s, iw), "\n") {
-			add(st.Render(l))
+	v, set, _ := engine.Get(m.env.Config, r.key)
+	switch t := v.(type) {
+	case []any:
+		var xs []string
+		for _, x := range t {
+			xs = append(xs, fmt.Sprint(x))
 		}
-	}
-	if len(m.items) == 0 {
-		return m.box("", w, h, false, nil)
-	}
-	it := m.items[m.cursor]
-	title := it.label
-	if m.env.Config == "" {
-		add(m.st.Heading.Render("Welcome to szmelc-iso"), "")
-		wrapS("Build your own Arch Linux live ISO from one TOML config. Nothing is open yet: create a project (it takes ten seconds) or open an existing one.", m.st.Silver)
-		add("")
-		if it.desc != "" {
-			wrapS(it.desc, m.st.Value)
-		}
-		add("", m.st.Muted.Render("enter select · ↑↓ move · / commands · ? help · F1 manual"))
-		return m.box(title, w, h, false, out)
-	}
-	if m.loadErr != nil {
-		add(m.st.BadgeRed.Render("config error"), "")
-		wrapS(m.loadErr.Error(), m.st.Red)
-		add("", m.st.Muted.Render("press e to open the config, fix it, then r to reload"))
-		return m.box(title, w, h, false, out)
-	}
-	switch it.kind {
-	case itemConfig:
-		ki, _ := engine.Lookup(it.key)
-		add(m.st.Muted.Render(it.key+"  ·  "+string(ki.Kind)), "")
-		v, set := m.value(it.key)
-		switch {
-		case !set:
-			add(m.st.Muted.Render("not set"))
-		case it.key == "files":
-			for _, f := range m.files() {
-				add(m.st.Value.Render(truncate(fmt.Sprintf("%s → %s  %s", f.Src, f.Dst, f.Mode), iw)))
-			}
-		case it.key == "pacman.repos":
-			for _, r := range m.repos() {
-				add(m.st.Value.Render(truncate(r.Name+"  "+r.Server, iw)))
-			}
-		default:
-			if l := strList(v); l != nil {
-				line := ""
-				for _, s := range l {
-					if lipgloss.Width(line)+len(s)+2 > iw {
-						add(m.st.Value.Render(line))
-						line = ""
-					}
-					if line != "" {
-						line += ", "
-					}
-					line += s
-				}
-				if line != "" {
-					add(m.st.Value.Render(line))
-				}
-			} else {
-				s := fmt.Sprint(v)
-				for i, l := range strings.Split(strings.TrimRight(s, "\n"), "\n") {
-					if i >= 8 {
-						add(m.st.Muted.Render("…"))
-						break
-					}
-					add(m.st.Value.Render(truncate(l, iw)))
-				}
-			}
-		}
-		if fs := m.findingsFor(it.key); len(fs) > 0 {
-			add("")
-			for _, f := range fs {
-				st, g := m.st.Yellow, "! "
-				if f.Level == "red" {
-					st, g = m.st.Red, "✗ "
-				}
-				wrapS(g+f.Msg, st)
-			}
-		}
-		add("")
-		wrapS(ki.Help, m.st.Silver)
-		if len(ki.Choices) > 0 {
-			add("", m.st.Muted.Render("allowed: ")+strings.Join(ki.Choices, ", "))
-		}
-		if file, line := m.location(it.key); file != "" {
-			add("", m.st.Muted.Render(fmt.Sprintf("set in %s:%d", filepath.Base(file), line)))
-		}
-		add("", m.st.Muted.Render("enter edit · e open in editor · d remove"))
-		add(m.st.Muted.Render("CLI: szmelc-iso config " + editVerb(ki.Kind) + " " + it.key + " …"))
-	case itemAction:
-		add(m.st.Key.Render("$ szmelc-iso "+strings.Join(it.args, " ")), "")
-		wrapS(it.desc, m.st.Silver)
-		if it.confirm != "" {
-			add("", m.st.Red.Render("asks for confirmation"))
-		}
-		if it.args[0] == "build" || it.args[0] == "test" {
-			if reds, _ := engine.Counts(m.findings); reds > 0 && it.args[0] == "build" {
-				add("", m.st.Red.Render(fmt.Sprintf("✗ %d red finding(s) — the build will refuse to start. Press ! to jump to them.", reds)))
-			}
-			if len(m.inf.ISOs) > 0 {
-				add("", m.st.Muted.Render("newest ISO: "+filepath.Base(m.inf.ISOs[0].Path)+"  "+human(m.inf.ISOs[0].Size)))
-			}
-		}
-		add("", m.st.Muted.Render("enter run · output streams into the log (l) · ctrl+c cancels"))
+		out = append(out, styled(m.st.Silver, wrapLines(strings.Join(xs, "  "), w))...)
 	default:
-		wrapS(it.desc, m.st.Silver)
-	}
-	return m.box(title, w, h, false, out)
-}
-
-func editVerb(k engine.Kind) string {
-	switch k {
-	case engine.KindList, engine.KindRepos, engine.KindFiles:
-		return "add|rm"
-	}
-	return "set"
-}
-
-func (m Model) logView(w, h int) string {
-	inner := h - 2
-	end := len(m.log) - m.logOff
-	if end < 0 {
-		end = 0
-	}
-	start := end - inner
-	if start < 0 {
-		start = 0
-	}
-	var rows []string
-	for _, l := range m.log[start:end] {
-		s := l.text
-		switch l.kind {
-		case 'c':
-			s = m.st.Key.Render(s)
-		case 'e':
-			s = m.st.Red.Render(s)
-		case 'o':
-			s = m.st.Green.Render(s)
-		case 'w':
-			s = m.st.Yellow.Render(s)
-		case 'i':
-			s = m.st.Silver.Render(s)
-		default:
-			s = m.st.Muted.Render(s)
+		if set {
+			out = append(out, styled(m.st.Silver.Bold(true), wrapLines(fmt.Sprint(t), w))...)
+		} else {
+			d := m.defaultOf(r.key)
+			if d == "" {
+				d = "nothing"
+			}
+			out = append(out, m.st.Muted.Render("not set, default: "+d))
 		}
-		rows = append(rows, s)
 	}
-	title := "Log"
+	out = append(out, m.findingLines(r.key, w)...)
+	out = append(append(out, ""), styled(m.st.Silver, wrapLines(ki.Help, w))...)
+	if len(ki.Choices) > 0 && ki.Kind != engine.KindBool {
+		out = append(append(out, ""), styled(m.st.Muted, wrapLines("choices: "+strings.Join(ki.Choices, ", "), w))...)
+	}
+	out = append(out, "")
+	if it := m.loc[r.key]; it.File != "" {
+		out = append(out, m.st.Muted.Render(cutTo(fmt.Sprintf("set in %s:%d", strings.TrimPrefix(it.File, m.env.Project+"/"), it.Line), w)))
+	}
+	verb := "set"
+	if ki.Kind == engine.KindList {
+		verb = "add"
+	}
+	return append(out, m.st.Muted.Render(cutTo("szmelc-iso config "+verb+" "+r.key+" …", w)))
+}
+
+// --- build page --------------------------------------------------------------------
+
+func (m *Model) buildRows() []row {
+	var rs []row
+	if j := m.job; j != nil && j.kind == jobBuild {
+		steps, _, _, _ := j.progress()
+		rs = append(rs, head("Build"))
+		for _, s := range steps {
+			r := row{label: s.title, level: [...]string{"wait", "run", "ok", "red"}[s.state], run: func(m *Model) tea.Cmd { m.logOff = 0; return nil }}
+			switch s.state {
+			case 1:
+				r.value = time.Since(s.started).Round(time.Second).String()
+			case 2, 3:
+				r.value = s.elapsed.Round(100 * time.Millisecond).String()
+			}
+			rs = append(rs, r)
+		}
+	} else if m.plan != nil {
+		rs = append(rs, head("Plan"))
+		for _, s := range m.plan.Steps {
+			s := s
+			rs = append(rs, row{label: s.Title, level: "wait", value: string(s.Where), run: func(m *Model) tea.Cmd {
+				m.push(&textBox{head: s.Title, lines: strings.Split(strings.TrimRight(strings.ReplaceAll(s.Script, "\t", "  "), "\n"), "\n")})
+				return nil
+			}})
+		}
+	} else {
+		rs = append(rs, head("Plan"), row{label: "fix the problems first", level: "red", run: func(m *Model) tea.Cmd { m.goPage(pgOverview); return nil }})
+	}
+	rs = append(rs, head("Run"),
+		row{label: "Build", value: "b", run: (*Model).startBuild},
+		row{label: "Boot test, BIOS", value: "t", run: func(m *Model) tea.Cmd { return m.startTest(false, "") }},
+		row{label: "Boot test, UEFI", value: "T", run: func(m *Model) tea.Cmd { return m.startTest(true, "") }},
+		row{label: "Write a standalone build.sh", run: (*Model).writeScript})
+	return rs
+}
+
+func (m *Model) logPane(w, h int) []string {
+	title, corner := "Log", ""
 	if m.job != nil {
-		title += " — " + truncate(m.job.title, 30) + " (ctrl+c cancels)"
-	}
-	if m.logOff > 0 {
-		title += fmt.Sprintf(" ↑%d", m.logOff)
+		title = "Log: " + m.job.title
 	}
 	if len(m.log) == 0 {
-		rows = []string{m.st.Muted.Render("no output yet — run something: b build, t test, v validate, or /command")}
+		return m.pane(title, "", []string{"", m.st.Muted.Render("  Output appears here. Press b to build."), "", m.st.Muted.Render("  enter on a step shows the commands it runs.")}, w, h, false)
 	}
-	return m.box(title, w, h, m.focus == focusLog, rows)
-}
-
-func (m Model) suggView(w int) string {
-	var rows []string
-	for i, s := range m.sugg {
-		txt := pad(s.text, 26)
-		line := "  " + txt + " " + s.desc
-		if i == m.suggIdx {
-			rows = append(rows, m.st.Selected.Render(pad(truncate(line, w), w)))
-		} else {
-			rows = append(rows, m.st.Key.Render("  "+txt)+" "+m.st.Muted.Render(truncate(s.desc, w-30)))
-		}
-	}
-	return strings.Join(rows, "\n")
-}
-
-func (m Model) cmdView(w int) string {
-	c := m.cmd
-	c.Width = w - 4
-	if m.focus != focusCmd {
-		return m.st.Muted.Render("› press / for commands — e.g. /build --test, /add pacman.packages htop, /docs")
-	}
-	return c.View()
-}
-
-func (m Model) footerView(w int) string {
-	if m.status != "" && time.Since(m.statusAt) < 8*time.Second {
-		st := m.st.Green
-		if !m.statusOK {
+	n := h - 2
+	m.logOff = max(0, min(m.logOff, len(m.log)-n))
+	end := len(m.log) - m.logOff
+	var body []string
+	for _, l := range m.log[max(0, end-n):end] {
+		st := m.st.Silver
+		low := strings.ToLower(l)
+		switch {
+		case strings.HasPrefix(l, ":: "):
+			st = m.st.Heading
+		case strings.Contains(low, "error") || strings.HasPrefix(low, "e: ") || strings.Contains(low, "failed"):
 			st = m.st.Red
+		case strings.Contains(low, "warning"):
+			st = m.st.Yellow
+		case strings.HasPrefix(l, "✓"):
+			st = m.st.Green
 		}
-		return st.Render(truncate(m.status, w))
+		body = append(body, " "+st.Render(cutTo(l, w-4)))
 	}
-	var hint string
-	switch {
-	case m.modal != nil:
-		hint = m.modal.hints()
-	case m.focus == focusCmd:
-		hint = "enter run · tab complete · ↑↓ pick/history · !cmd runs in the terminal · esc close"
-	case m.focus == focusLog:
-		hint = "↑↓ pgup pgdn scroll · g/G top/bottom · c clear · tab menu · esc back"
-	case m.env.Config == "":
-		hint = "↑↓ move · enter select · / commands · ? help · F1 manual · q quit"
-	default:
-		hint = "↑↓ move · enter edit · e editor · d remove · ! next problem · b build · t test · v validate · l log · / cmd · ? help · F1 docs · q quit"
+	if m.logOff > 0 {
+		corner = fmt.Sprintf("%d more below, G follows", m.logOff)
 	}
-	return m.st.Muted.Render(truncate(hint, w))
+	return m.pane(title, corner, body, w, h, false)
 }
 
-func (m Model) modalView(w, h int) string {
-	md := m.modal
-	mw := md.width(&m)
-	if mw > w-4 {
-		mw = w - 4
+// --- docs --------------------------------------------------------------------------
+
+func (m *Model) docLines(id string, w int) []string {
+	key := fmt.Sprintf("%s/%d", id, w)
+	if ls, ok := m.docCache[key]; ok {
+		return ls
 	}
-	inner := mw - 4
-	mh := h - 2
-	content := md.view(&m, inner, mh-2)
-	lines := strings.Split(content, "\n")
-	if len(lines) > mh-2 {
-		lines = lines[:mh-2]
+	_, body, ok := docs.Get(id)
+	if !ok {
+		return []string{"no such page"}
 	}
-	boxH := len(lines) + 2
-	if _, ok := md.(*docsModal); ok {
-		boxH = mh
+	out := body
+	if r, err := glamour.NewTermRenderer(glamour.WithStylesFromJSONBytes([]byte(GlamourStyle)), glamour.WithWordWrap(max(20, w-2))); err == nil {
+		if s, err := r.Render(body); err == nil {
+			out = s
+		}
 	}
-	if _, ok := md.(*textModal); ok {
-		boxH = min(mh, max(boxH, 8))
+	ls := strings.Split(strings.Trim(out, "\n"), "\n")
+	m.docCache[key] = ls
+	return ls
+}
+
+func (m *Model) openDoc(id string) {
+	m.goPage(pgDocs)
+	for i, r := range m.rows() {
+		if r.key == "doc:"+id {
+			m.cur[pgDocs] = i
+		}
 	}
-	b := m.box(md.title(), mw, boxH, true, lines)
-	return lipgloss.Place(w, h, lipgloss.Center, lipgloss.Center, b)
+	m.clamp()
+}
+
+// --- footer and modals ---------------------------------------------------------------
+
+func (m *Model) footerLine() string {
+	if m.toast != "" {
+		st := m.st.Bar
+		if m.toastBad {
+			st = lipgloss.NewStyle().Foreground(m.st.P.White).Background(m.st.P.Danger)
+		}
+		return st.Render(fit(" "+strings.ReplaceAll(m.toast, "\n", " "), m.w))
+	}
+	keys := []string{":", "commands", "enter", "edit", "/", "filter", "?", "keys"}
+	switch {
+	case m.top() != nil:
+		return m.st.BarDim.Render(fit(" "+m.top().hints(), m.w))
+	case m.typing:
+		return m.st.BarDim.Render(fit(" type to filter · enter keep · esc clear", m.w))
+	case !m.hasProject():
+		keys = []string{"c", "new", "o", "open", ":", "commands", "?", "keys", "q", "quit"}
+	case m.page == pgBuild:
+		keys = []string{"b", "build", "t/T", "test BIOS/UEFI", "s", "stop", "pgup/pgdn", "log", ":", "commands", "?", "keys"}
+	case m.page == pgDocs:
+		keys = []string{"↑↓", "page", "pgup/pgdn", "scroll", "/", "filter", ":", "commands"}
+	default:
+		if r, ok := m.row(); ok && r.remove != nil {
+			keys = append([]string{"d", "remove"}, keys...)
+		}
+		if m.page != pgOverview {
+			keys = append(keys, "a", "add")
+		}
+		keys = append(keys, "b", "build", "u", "undo", "q", "quit")
+	}
+	s := " "
+	for i := 0; i+1 < len(keys); i += 2 {
+		k := lipgloss.NewStyle().Foreground(m.st.P.AccentText).Background(m.st.P.Panel2).Bold(true).Render(keys[i])
+		s += k + m.st.BarDim.Render(" "+keys[i+1]+"   ")
+	}
+	s = cutTo(s, m.w)
+	return s + m.st.BarDim.Render(strings.Repeat(" ", max(0, m.w-ansi.StringWidth(s))))
+}
+
+func (m *Model) overlay(bg []string, x modal) []string {
+	w := min(88, m.w-6)
+	maxH := m.h - 6
+	body := x.view(m, w-4, maxH-2)
+	if len(body) > maxH-2 {
+		body = body[:maxH-2]
+	}
+	in := make([]string, len(body))
+	for i, l := range body {
+		in[i] = " " + l
+	}
+	box := m.pane(x.title(), "", in, w, len(body)+2, true)
+	top, left := max(1, (m.h-len(box))/3), (m.w-w)/2
+	dim := lipgloss.NewStyle().Foreground(m.st.P.Muted)
+	out := make([]string, len(bg))
+	for i, l := range bg {
+		if i == len(bg)-1 { // the footer shows the modal's keys
+			out[i] = l
+			continue
+		}
+		plain := pad(ansi.Strip(l), m.w)
+		if i < top || i >= top+len(box) {
+			out[i] = dim.Render(plain)
+			continue
+		}
+		out[i] = dim.Render(ansi.Truncate(plain, left, "")) + box[i-top] + dim.Render(ansi.TruncateLeft(plain, left+w, ""))
+	}
+	return out
 }
