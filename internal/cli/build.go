@@ -268,7 +268,7 @@ bash script that performs the same build on a machine without szmelc-iso.`,
 // testOptions derives what a boot must prove from the config.
 func testOptions(c spec.Config, image string, uefi bool) boot.Options {
 	c.Defaults()
-	o := boot.Options{Image: image, Arch: c.OS.Arch, UEFI: uefi, Expect: []string{boot.LoginPrompt}}
+	o := boot.Options{Image: image, Arch: c.OS.Arch, UEFI: uefi, Network: true, Expect: []string{boot.LoginPrompt}}
 	if strings.TrimSpace(c.Hooks["on_first_boot"]) != "" {
 		o.Expect = append(o.Expect, boot.FirstBootDone)
 	}
@@ -356,7 +356,7 @@ func (a *app) imageAndConfig(args []string) (string, spec.Config, error) {
 }
 
 func (a *app) cmdTest() *cobra.Command {
-	var uefi bool
+	var uefi, offline bool
 	var timeout int
 	var arch, mem string
 	var expect []string
@@ -376,6 +376,7 @@ an on_first_boot hook, that hook reported success. The image is not modified.`,
 				return err
 			}
 			o := testOptions(conf, img, uefi)
+			o.Network = !offline
 			o.Memory, o.Timeout = mem, time.Duration(timeout)*time.Second
 			if arch != "" {
 				o.Arch = arch
@@ -387,6 +388,7 @@ an on_first_boot hook, that hook reported success. The image is not modified.`,
 		},
 	}
 	c.Flags().BoolVar(&uefi, "uefi", false, "boot via UEFI (needs edk2-ovmf)")
+	c.Flags().BoolVar(&offline, "no-network", false, "give the guest no network card")
 	c.Flags().IntVar(&timeout, "timeout", 300, "seconds to wait")
 	c.Flags().StringVar(&arch, "arch", "", "guest architecture (default: from the config)")
 	c.Flags().StringVarP(&mem, "memory", "m", "", "guest memory (default 2G)")

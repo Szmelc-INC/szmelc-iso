@@ -28,7 +28,7 @@ import (
 func (a *app) commands() []*cobra.Command {
 	return []*cobra.Command{
 		a.cmdInit(), a.cmdTUI(), a.cmdInfo(),
-		a.cmdBuild(), a.cmdPlan(), a.cmdTest(), a.cmdRun(), a.cmdDistros(), a.cmdClean(), a.cmdSquash(), a.cmdUnsquash(), a.cmdFold(),
+		a.cmdBuild(), a.cmdPlan(), a.cmdTest(), a.cmdRun(), a.cmdDistros(), a.cmdSnapshot(), a.cmdClean(), a.cmdSquash(), a.cmdUnsquash(), a.cmdFold(),
 		a.cmdValidate(), a.cmdConfig(),
 		a.cmdDocs(), a.cmdDoctor(), a.cmdDiagnose(), a.cmdSettings(), a.cmdActions(), a.cmdEngine(),
 	}
