@@ -68,6 +68,7 @@ The source is only read. Capturing / needs root and asks through pkexec.`,
 	f.StringVar(&o.DiskSize, "disk-size", "", "size of the disk output (default 8G)")
 	f.StringArrayVarP(&o.Exclude, "exclude", "x", nil, "leave out paths matching this pattern (repeatable)")
 	f.StringVar(&o.LiveUser, "user", "", "reset mode: create this passwordless user")
+	f.BoolVar(&o.Installer, "installer", false, "ship szmelcinstall, to install the image onto a disk")
 	f.StringSliceVar(&o.Cmdline, "cmdline", nil, "extra kernel arguments")
 	f.StringVarP(&dir, "dir", "d", ".", "where work/ and out/ go")
 	f.BoolVar(&dry, "dry-run", false, "print the plan instead of running it")

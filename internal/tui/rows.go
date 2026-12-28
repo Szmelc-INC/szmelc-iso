@@ -81,7 +81,7 @@ func (m *Model) defaultOf(key string) string {
 		return "today's date"
 	case "os.bootmodes":
 		return "BIOS and UEFI"
-	case "live.autologin":
+	case "live.autologin", "live.installer":
 		return "false"
 	}
 	return ""
@@ -266,7 +266,7 @@ func (m *Model) systemRows() []row {
 	rs = append(rs, head("Image"))
 	rs = append(rs, m.settings("build.outputs", "build.compression", "build.disk_size", "os.bootmodes", "build.builder", "build.executor")...)
 	rs = append(rs, head("Live session"))
-	return append(rs, m.settings("live.user", "live.autologin", "live.cmdline")...)
+	return append(rs, m.settings("live.user", "live.autologin", "live.installer", "live.cmdline")...)
 }
 
 func (m *Model) softwareRows() []row {

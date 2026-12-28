@@ -72,6 +72,7 @@ type Software struct {
 type Live struct {
 	User      string   `toml:"user"`
 	Autologin bool     `toml:"autologin"`
+	Installer bool     `toml:"installer"`
 	Cmdline   []string `toml:"cmdline"`
 }
 

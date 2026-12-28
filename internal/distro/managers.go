@@ -25,6 +25,11 @@ func (r Request) repoList() []spec.Repo {
 	return out
 }
 
+// signingKeys makes the distribution's signing keys a requirement of the plan.
+func signingKeys(r Request, pkg string) plan.Tool {
+	return plan.Tool{Name: r.D.ID + " signing keys", Pkg: pkg, File: r.expand(r.D.Keys)}
+}
+
 // needKeys fails with a clear message when the signing keys are not on the host.
 func needKeys(glob, pkg string) string {
 	return fmt.Sprintf("compgen -G %s >/dev/null || { echo %s >&2; exit 1; }\n", q(glob),
@@ -40,7 +45,7 @@ func (apk) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var repos, untrusted strings.Builder
+	var repos strings.Builder
 	keys := ""
 	for _, x := range r.repoList() {
 		repos.WriteString(x.Server + "\n")
@@ -48,12 +53,8 @@ func (apk) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
 			keys += fmt.Sprintf("cp %s \"$R/etc/apk/keys/\"\n", q(r.keyPath(x.Key)))
 		}
 		if x.Sig == "never" {
-			untrusted.WriteString(" --allow-untrusted")
+			return nil, nil, fmt.Errorf("repository %q: apk can only switch signature checks off for all repositories at once; give it a key instead of sig = \"never\"", x.Name)
 		}
-	}
-	flags := ""
-	if untrusted.Len() > 0 {
-		flags = " --allow-untrusted"
 	}
 	script := needKeys(r.D.Keys, "distribution-gpg-keys") + fmt.Sprintf(`R=%s
 mkdir -p "$R/etc/apk/keys" "$R/var/cache/apk" %s
@@ -61,11 +62,11 @@ cp %s "$R/etc/apk/keys/"
 %scp %s "$R/etc/apk/repositories"
 prepare_root "$R"
 apk --root "$R" --arch %s --initdb --keys-dir "$R/etc/apk/keys" --repositories-file "$R/etc/apk/repositories" \
-  --cache-dir %s --no-progress%s add %s
-`, q(r.Root), q(r.Cache+"/apk"), r.D.Keys, keys, q(r.Stage+"/apk-repositories"), arch, q(r.Cache+"/apk"), flags, plan.QuoteAll(r.packages()))
+  --cache-dir %s --no-progress add %s
+`, q(r.Root), q(r.Cache+"/apk"), r.D.Keys, keys, q(r.Stage+"/apk-repositories"), arch, q(r.Cache+"/apk"), plan.QuoteAll(r.packages()))
 	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with apk", plan.NS, script,
 			plan.File{Path: r.Stage + "/apk-repositories", Mode: 0o644, Data: repos.String()})},
-		[]plan.Tool{{Name: "apk", Pkg: "apk-tools"}}, nil
+		[]plan.Tool{{Name: "apk", Pkg: "apk-tools"}, signingKeys(r, "distribution-gpg-keys")}, nil
 }
 
 // --- dnf (Fedora, RHEL family) ------------------------------------------------
@@ -101,7 +102,7 @@ rm -f "$R/etc/kernel/install.conf"
 	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with dnf", plan.NS, script,
 			plan.File{Path: r.Stage + "/yum.repos.d/szmelc.repo", Mode: 0o644, Data: conf},
 			plan.File{Path: r.Stage + "/rpm-home/.rpmmacros", Mode: 0o644, Data: "%_dbpath /usr/lib/sysimage/rpm\n"})},
-		[]plan.Tool{{Name: "dnf", Pkg: "dnf"}}, nil
+		[]plan.Tool{{Name: "dnf", Pkg: "dnf"}, signingKeys(r, "distribution-gpg-keys")}, nil
 }
 
 func rpmRepoFile(r Request) string {
@@ -237,7 +238,7 @@ rm -rf "$R"/var/lib/apt/lists/*
 			r.step("install", "Install packages with apt-get", plan.Chroot, inst),
 			r.step("cache", "Keep downloaded packages for the next build", plan.NS, save),
 		},
-		[]plan.Tool{{Name: "debootstrap", Pkg: "debootstrap"}}, nil
+		[]plan.Tool{{Name: "debootstrap", Pkg: "debootstrap"}, signingKeys(r, map[bool]string{true: "ubuntu-keyring", false: "debian-archive-keyring"}[r.D.ID == "ubuntu"])}, nil
 }
 
 // --- pacman (Arch as a plain root: layers, tarballs, containers) ------------------

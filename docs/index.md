@@ -14,6 +14,7 @@ running natively on your machine and without root. Systems can be mixed.
 | `outputs` | ISO, disk, container, tarball |
 | `hybrids` | one image out of several distributions |
 | `snapshot` | an image of an installed system |
+| `installer` | putting the live system on a disk |
 | `custom-distros` | a system szmelc-iso does not know |
 | `repos` | extra repositories and signing keys |
 | `config` | every key |

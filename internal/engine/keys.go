@@ -125,6 +125,8 @@ var registry = []KeyInfo{
 		Help: "Create this passwordless user with sudo/wheel rights on the live system.", Example: `user = "live"`},
 	{Key: "live.autologin", Kind: KindBool, Title: "Autologin",
 		Help: "Log the live user (or root) in on tty1. systemd distributions and NixOS.", Choices: []string{"true", "false"}, Example: `autologin = true`},
+	{Key: "live.installer", Kind: KindBool, Title: "Installer",
+		Help: "Ship szmelcinstall, which installs the running live system onto a disk, on any distribution. Uses the universal builder; for NixOS use nixos-install.", Choices: []string{"true", "false"}, Example: `installer = true`},
 	{Key: "live.cmdline", Kind: KindList, Title: "Kernel arguments",
 		Help: "Extra kernel command line arguments.", Example: `cmdline = ["quiet"]`},
 	{Key: "nix.modules", Kind: KindList, Title: "NixOS modules",

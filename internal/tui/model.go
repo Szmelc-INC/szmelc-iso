@@ -98,6 +98,10 @@ func Run(env paths.Env, set *settings.Settings) error {
 	m, err := tea.NewProgram(New(env, set), opts...).Run()
 	if fm, ok := m.(Model); ok && fm.job != nil {
 		fm.job.stop()
+		// Leave only when nothing writes to the project any more.
+		for i := 0; i < 100 && !fm.job.finished(); i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	return err
 }

@@ -39,7 +39,8 @@ func (e *StepError) Unwrap() error { return e.Err }
 type Runner struct {
 	Out    io.Writer   // receives every step's stdout and stderr
 	Notify func(Event) // optional progress callback
-	TmpDir string      // where step programs are written (default: $TMPDIR)
+	lock   *os.File
+	TmpDir string // where step programs are written (default: $TMPDIR)
 }
 
 // ErrMissingTools is returned (wrapped) when host tools are absent.
@@ -58,11 +59,13 @@ func (r *Runner) Run(ctx context.Context, p *Plan) error {
 		return fmt.Errorf("%w: %s (on Arch: pkexec pacman -S --needed %s)", ErrMissingTools, strings.Join(names, ", "), strings.Join(pkgs, " "))
 	}
 	if p.Lock != "" {
-		unlock, err := Lock(p.Lock)
+		f, err := lockFile(p.Lock)
 		if err != nil {
 			return err
 		}
-		defer unlock()
+		defer f.Close()
+		// Steps inherit the lock: it outlives us if they do.
+		r.lock = f
 	}
 	for i, s := range p.Steps {
 		if err := ctx.Err(); err != nil {
@@ -85,6 +88,14 @@ var ErrBusy = errors.New("another build of this project is running")
 // Lock takes an exclusive lock on path. The kernel drops it when the process
 // ends, so a crash never leaves a stale one.
 func Lock(path string) (unlock func(), err error) {
+	f, err := lockFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+func lockFile(path string) (*os.File, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -99,7 +110,7 @@ func Lock(path string) (unlock func(), err error) {
 		}
 		return nil, err
 	}
-	return func() { f.Close() }, nil
+	return f, nil
 }
 
 func (r *Runner) notify(e Event) {
@@ -134,6 +145,9 @@ func (r *Runner) step(ctx context.Context, p *Plan, s Step) error {
 	argv := append(NamespaceArgv(s.Where), "bash", prog.Name())
 	c := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	c.Stdout, c.Stderr = r.Out, r.Out
+	if r.lock != nil {
+		c.ExtraFiles = []*os.File{r.lock}
+	}
 	// Own process group: a cancelled build takes its whole tree down.
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }

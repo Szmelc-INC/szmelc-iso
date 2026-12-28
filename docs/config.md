@@ -65,6 +65,7 @@ Never put passwords or tokens in the config: it is meant to be committed.
 |-----|------|---------|
 | `live.autologin` | bool | Log the live user (or root) in on tty1. systemd distributions and NixOS. |
 | `live.cmdline` | list | Extra kernel command line arguments. |
+| `live.installer` | bool | Ship szmelcinstall, which installs the running live system onto a disk, on any distribution. Uses the universal builder; for NixOS use nixos-install. |
 | `live.user` | string | Create this passwordless user with sudo/wheel rights on the live system. |
 
 ## [nix]
