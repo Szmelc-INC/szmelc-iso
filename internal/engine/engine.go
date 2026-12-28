@@ -432,7 +432,7 @@ func cmdMerge(args []string) error {
 }
 
 // splitSections is the fixed set of top-level sections we know how to explode.
-var splitSections = []string{"os", "pacman", "files", "hooks"}
+var splitSections = []string{"os", "build", "pacman", "software", "live", "nix", "layers", "files", "hooks"}
 
 func cmdSplit(args []string) error {
 	if len(args) != 2 {
@@ -448,7 +448,7 @@ func cmdSplit(args []string) error {
 	}
 	// Deterministic, lexical-friendly numeric prefixes so a later re-merge
 	// reproduces the same order.
-	order := map[string]string{"os": "10", "pacman": "20", "files": "30", "hooks": "40"}
+	order := map[string]string{"os": "10", "build": "15", "pacman": "20", "software": "25", "live": "30", "nix": "35", "layers": "40", "files": "50", "hooks": "60"}
 	wrote := 0
 	for _, sec := range splitSections {
 		v, ok := cfg[sec]

@@ -27,6 +27,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/sernik77/szmelc-iso/internal/spec"
 )
 
 // --- scanner ----------------------------------------------------------------
@@ -322,8 +324,37 @@ func renderList(items []string, keyLen int) string {
 	return b.String()
 }
 
-// Repo is one [[pacman.repos]] entry.
-type Repo struct{ Name, Server string }
+// Repo is one repository entry.
+type Repo = spec.Repo
+
+// inlineTable renders the set fields of an entry as a TOML inline table.
+func inlineTable(fields [][2]string) string {
+	var parts []string
+	for _, f := range fields {
+		if f[1] != "" {
+			parts = append(parts, f[0]+" = "+f[1])
+		}
+	}
+	return "{ " + strings.Join(parts, ", ") + " }"
+}
+
+func quoteSet(s string) string {
+	if s == "" {
+		return ""
+	}
+	return QuoteTOML(s)
+}
+
+func listSet(xs []string) string {
+	if len(xs) == 0 {
+		return ""
+	}
+	q := make([]string, len(xs))
+	for i, x := range xs {
+		q[i] = QuoteTOML(x)
+	}
+	return "[" + strings.Join(q, ", ") + "]"
+}
 
 func renderRepos(rs []Repo) string {
 	if len(rs) == 0 {
@@ -332,7 +363,8 @@ func renderRepos(rs []Repo) string {
 	var b strings.Builder
 	b.WriteString("[\n")
 	for _, r := range rs {
-		fmt.Fprintf(&b, "  { name = %s, server = %s },\n", QuoteTOML(r.Name), QuoteTOML(r.Server))
+		b.WriteString("  " + inlineTable([][2]string{{"name", QuoteTOML(r.Name)}, {"server", QuoteTOML(r.Server)}, {"suite", quoteSet(r.Suite)},
+			{"components", listSet(r.Components)}, {"key", quoteSet(r.Key)}, {"sig", quoteSet(r.Sig)}}) + ",\n")
 	}
 	b.WriteString("]")
 	return b.String()
@@ -355,21 +387,111 @@ func ParseList(v string) ([]string, error) {
 	return f, nil
 }
 
-// ParseRepo accepts "name=server" or "name server".
+// ParseRepo accepts "name=server" or "name server", optionally followed by
+// suite=…, components=a+b, key=… and sig=required|optional|never.
 func ParseRepo(v string) (Repo, error) {
 	v = strings.TrimSpace(v)
-	name, server, ok := strings.Cut(v, "=")
+	fields := strings.Fields(v)
+	bad := fmt.Errorf("repo must look like name=https://server/$arch [suite=… components=a+b key=… sig=…], got %q", v)
+	if len(fields) == 0 {
+		return Repo{}, bad
+	}
+	name, server, ok := strings.Cut(fields[0], "=")
+	rest := fields[1:]
 	if !ok {
-		name, server, ok = strings.Cut(v, " ")
+		if len(rest) == 0 {
+			return Repo{}, bad
+		}
+		server, rest = rest[0], rest[1:]
 	}
-	name, server = strings.TrimSpace(name), strings.TrimSpace(server)
-	if !ok || name == "" || server == "" {
-		return Repo{}, fmt.Errorf("repo must look like name=https://server/$arch, got %q", v)
+	r := Repo{Name: name, Server: server}
+	if name == "" || server == "" {
+		return Repo{}, bad
 	}
-	if !repoNameRe.MatchString(name) || strings.ContainsAny(server, " \t\r\n") {
-		return Repo{}, fmt.Errorf("repo name may use letters, digits, _ and -; the server no spaces (got %q)", v)
+	if !repoNameRe.MatchString(name) {
+		return Repo{}, fmt.Errorf("repo name %q may use letters, digits, _ and - only", name)
 	}
-	return Repo{name, server}, nil
+	for _, f := range rest {
+		k, val, ok := strings.Cut(f, "=")
+		if !ok || val == "" {
+			return Repo{}, bad
+		}
+		switch k {
+		case "suite":
+			r.Suite = val
+		case "components":
+			r.Components = strings.Split(val, "+")
+		case "key":
+			r.Key = val
+		case "sig":
+			if !contains(spec.Sigs, val) {
+				return Repo{}, fmt.Errorf("sig must be one of %s", strings.Join(spec.Sigs, ", "))
+			}
+			r.Sig = val
+		default:
+			return Repo{}, fmt.Errorf("unknown repo field %q (want suite, components, key or sig)", k)
+		}
+	}
+	return r, nil
+}
+
+// ParseLayer accepts "name distro=… mode=… [release=…] [packages=a+b]
+// [expose=a+b] [paths=/a+/b] [conflict=…] [mirror=…]".
+func ParseLayer(v string) (spec.Layer, error) {
+	var l spec.Layer
+	for i, f := range strings.Fields(v) {
+		k, val, ok := strings.Cut(f, "=")
+		if !ok {
+			if i == 0 {
+				l.Name = f
+				continue
+			}
+			return l, fmt.Errorf("layer field %q must look like key=value", f)
+		}
+		switch k {
+		case "name":
+			l.Name = val
+		case "distro":
+			l.Distro = val
+		case "release":
+			l.Release = val
+		case "mirror":
+			l.Mirror = val
+		case "mode":
+			l.Mode = val
+		case "conflict":
+			l.Conflict = val
+		case "packages":
+			l.Packages = strings.Split(val, "+")
+		case "paths":
+			l.Paths = strings.Split(val, "+")
+		case "expose":
+			l.Expose = strings.Split(val, "+")
+		default:
+			return l, fmt.Errorf("unknown layer field %q", k)
+		}
+	}
+	if l.Name == "" || l.Distro == "" {
+		return l, fmt.Errorf("a layer needs a name and distro=…, e.g. `alpine distro=alpine mode=strata expose=apk`")
+	}
+	if l.Mode != "" && !contains(spec.LayerModes, l.Mode) {
+		return l, fmt.Errorf("mode must be one of %s", strings.Join(spec.LayerModes, ", "))
+	}
+	if l.Conflict != "" && !contains(spec.ConflictRules, l.Conflict) {
+		return l, fmt.Errorf("conflict must be one of %s", strings.Join(spec.ConflictRules, ", "))
+	}
+	return l, nil
+}
+
+func renderLayer(l spec.Layer) string {
+	b := "[[layers]]\n"
+	for _, f := range [][2]string{{"name", QuoteTOML(l.Name)}, {"distro", QuoteTOML(l.Distro)}, {"release", quoteSet(l.Release)}, {"mirror", quoteSet(l.Mirror)},
+		{"mode", quoteSet(l.Mode)}, {"packages", listSet(l.Packages)}, {"paths", listSet(l.Paths)}, {"conflict", quoteSet(l.Conflict)}, {"expose", listSet(l.Expose)}} {
+		if f[1] != "" {
+			b += f[0] + " = " + f[1] + "\n"
+		}
+	}
+	return b
 }
 
 // FileMap is one [[files]] entry.
@@ -629,18 +751,21 @@ func toStrings(v any) []string {
 }
 
 func toRepos(v any) []Repo {
-	var out []Repo
+	var maps []map[string]any
 	switch a := v.(type) {
 	case []map[string]any:
-		for _, m := range a {
-			out = append(out, Repo{fmt.Sprint(m["name"]), fmt.Sprint(m["server"])})
-		}
+		maps = a
 	case []any:
 		for _, e := range a {
 			if m, ok := e.(map[string]any); ok {
-				out = append(out, Repo{fmt.Sprint(m["name"]), fmt.Sprint(m["server"])})
+				maps = append(maps, m)
 			}
 		}
+	}
+	var out []Repo
+	for _, m := range maps {
+		f := func(k string) string { s, _ := m[k].(string); return s }
+		out = append(out, Repo{Name: f("name"), Server: f("server"), Suite: f("suite"), Components: toStrings(m["components"]), Key: f("key"), Sig: f("sig")})
 	}
 	return out
 }
@@ -752,6 +877,11 @@ func (t *tx) set(key string, info KeyInfo, value string) (string, any, error) {
 			w[i] = s
 		}
 		want = w
+	case KindBool:
+		if value != "true" && value != "false" {
+			return "", nil, fmt.Errorf("%s must be true or false", key)
+		}
+		rendered, want = value, value == "true"
 	case KindRepos:
 		var rs []Repo
 		for _, part := range strings.Split(value, ",") {
@@ -772,7 +902,7 @@ func (t *tx) set(key string, info KeyInfo, value string) (string, any, error) {
 	defs := t.defining(key)
 	if len(defs) == 0 {
 		section, leaf := splitKey(key)
-		if strings.HasPrefix(section, "files[") {
+		if strings.HasSuffix(section, "]") {
 			if _, _, ok := t.table(section); !ok {
 				return "", nil, fmt.Errorf("no such entry %s", section)
 			}
@@ -792,7 +922,7 @@ func (t *tx) set(key string, info KeyInfo, value string) (string, any, error) {
 }
 
 func (t *tx) unset(key string) (string, error) {
-	if strings.HasPrefix(key, "files[") && !strings.Contains(key, ".") {
+	if strings.HasSuffix(key, "]") {
 		d, tb, ok := t.table(key)
 		if !ok {
 			return "", fmt.Errorf("no such entry %s", key)
@@ -860,7 +990,8 @@ func (t *tx) add(key string, info KeyInfo, value string) (string, error) {
 		}
 		defs := t.defining(key)
 		if len(defs) == 0 {
-			t.insertKey("pacman", "repos", renderRepos([]Repo{r}))
+			section, leaf := splitKey(key)
+			t.insertKey(section, leaf, renderRepos([]Repo{r}))
 		} else {
 			last := defs[len(defs)-1]
 			v, err := fileValue(last.d.text, last.kv)
@@ -882,27 +1013,48 @@ func (t *tx) add(key string, info KeyInfo, value string) (string, error) {
 			return "", err
 		}
 		block := fmt.Sprintf("[[files]]\nsrc  = %s\ndst  = %s\nmode = %s\n", QuoteTOML(fm.Src), QuoteTOML(fm.Dst), QuoteTOML(fm.Mode))
-		var lastDoc *doc
-		var lastTb tableSpan
+		t.appendTable("files", block)
+		return fmt.Sprintf("mapped overlay/%s → %s (%s)", fm.Src, fm.Dst, fm.Mode), nil
+	case KindLayers:
+		l, err := ParseLayer(value)
+		if err != nil {
+			return "", err
+		}
 		for _, d := range t.docs {
-			for _, tb := range d.sc.tables {
-				if tb.AoT && strings.HasPrefix(tb.Name, "files[") {
-					lastDoc, lastTb = d, tb
+			for _, kv := range d.sc.kvs {
+				if strings.HasPrefix(kv.Full, "layers[") && kv.Leaf == "name" {
+					if v, err := fileValue(d.text, kv); err == nil && v == l.Name {
+						return "", fmt.Errorf("layer %q already exists", l.Name)
+					}
 				}
 			}
 		}
-		if lastDoc != nil {
-			at := lastTb.LastKVEnd
-			lastDoc.replace(at, at, ensureNL(lastDoc.text[:at])+"\n"+block)
-		} else {
-			d := t.docs[len(t.docs)-1]
-			d.text += ensureNL(d.text) + "\n" + block
-		}
-		return fmt.Sprintf("mapped overlay/%s → %s (%s)", fm.Src, fm.Dst, fm.Mode), nil
+		t.appendTable("layers", renderLayer(l))
+		return fmt.Sprintf("added layer %s (%s)", l.Name, l.Distro), nil
 	case KindHookTable:
 		return "", fmt.Errorf("use `set hooks.<name> <script-or-path>` to add a hook")
 	}
 	return "", fmt.Errorf("%s is not a list — use `set`", key)
+}
+
+// appendTable adds a [[name]] block after the last one, or at the end.
+func (t *tx) appendTable(name, block string) {
+	var lastDoc *doc
+	var lastTb tableSpan
+	for _, d := range t.docs {
+		for _, tb := range d.sc.tables {
+			if tb.AoT && strings.HasPrefix(tb.Name, name+"[") {
+				lastDoc, lastTb = d, tb
+			}
+		}
+	}
+	if lastDoc != nil {
+		at := lastTb.LastKVEnd
+		lastDoc.replace(at, at, ensureNL(lastDoc.text[:at])+"\n"+block)
+		return
+	}
+	d := t.docs[len(t.docs)-1]
+	d.text += ensureNL(d.text) + "\n" + block
 }
 
 func (t *tx) rm(key string, info KeyInfo, value string) (string, error) {
@@ -948,14 +1100,18 @@ func (t *tx) rm(key string, info KeyInfo, value string) (string, error) {
 			return "", fmt.Errorf("%q is not in %s", value, key)
 		}
 		return fmt.Sprintf("removed %s from %s", value, key), nil
-	case KindFiles:
-		// rm files <src|index>
+	case KindFiles, KindLayers:
+		// rm files <src|index>, rm layers <name|index>
+		table, leaf := "files", "src"
+		if info.Kind == KindLayers {
+			table, leaf = "layers", "name"
+		}
 		if n, err := strconv.Atoi(value); err == nil {
-			return t.unset(fmt.Sprintf("files[%d]", n))
+			return t.unset(fmt.Sprintf("%s[%d]", table, n))
 		}
 		for _, d := range t.docs {
 			for _, kv := range d.sc.kvs {
-				if strings.HasPrefix(kv.Full, "files[") && kv.Leaf == "src" {
+				if strings.HasPrefix(kv.Full, table+"[") && kv.Leaf == leaf {
 					if v, err := fileValue(d.text, kv); err == nil && v == value {
 						sec, _ := splitKey(kv.Full)
 						return t.unset(sec)
@@ -963,7 +1119,7 @@ func (t *tx) rm(key string, info KeyInfo, value string) (string, error) {
 				}
 			}
 		}
-		return "", fmt.Errorf("no [[files]] entry with src %q", value)
+		return "", fmt.Errorf("no [[%s]] entry with %s %q", table, leaf, value)
 	}
 	return "", fmt.Errorf("%s is not a list — use `unset`", key)
 }

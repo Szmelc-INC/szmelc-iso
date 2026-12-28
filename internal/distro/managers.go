@@ -126,36 +126,29 @@ func rpmRepoFile(r Request) string {
 
 // --- zypper (openSUSE) --------------------------------------------------------
 
+// zypper is what the finished system uses. The root itself is bootstrapped
+// with dnf: libzypp cannot verify signatures against the keyring of a fresh
+// foreign root, and dnf reads the same repositories with the same keys.
 type zypper struct{}
 
 func (zypper) Bootstrap(r Request) ([]plan.Step, []plan.Tool, error) {
-	if _, err := r.D.ArchName(r.Arch); err != nil {
+	steps, tools, err := dnf{}.Bootstrap(r)
+	if err != nil {
 		return nil, nil, err
 	}
-	var add strings.Builder
+	script := fmt.Sprintf("R=%s\nmkdir -p \"$R/etc/zypp/repos.d\"\n", q(r.Root))
+	st := r.step("zypp", "Register the repositories with zypper", plan.NS, "")
 	for _, x := range r.repoList() {
-		chk := ""
+		f := fmt.Sprintf("%s/zypp-%s.repo", r.Stage, x.Name)
+		data := fmt.Sprintf("[%s]\nname=%s\nenabled=1\nautorefresh=1\nbaseurl=%s\n", x.Name, x.Name, x.Server)
 		if x.Sig == "never" {
-			chk = "--no-gpgcheck "
+			data += "gpgcheck=0\n"
 		}
-		if x.Key != "" {
-			fmt.Fprintf(&add, "rpm --root \"$R\" --import %s\n", q(r.keyPath(x.Key)))
-		}
-		fmt.Fprintf(&add, "zypper -n --root \"$R\" addrepo %s%s %s\n", chk, q(x.Server), q(x.Name))
+		st.Files = append(st.Files, plan.File{Path: f, Mode: 0o644, Data: data})
+		script += fmt.Sprintf("install -m644 %s \"$R/etc/zypp/repos.d/%s.repo\"\n", q(f), x.Name)
 	}
-	script := needKeys(r.D.Keys, "distribution-gpg-keys") + fmt.Sprintf(`R=%s
-export HOME=%s
-mkdir -p "$R/usr/lib/sysimage/rpm" "$R/var/lib" "$HOME" %s
-ln -sfn ../../usr/lib/sysimage/rpm "$R/var/lib/rpm"
-prepare_root "$R"
-rpm --root "$R" --initdb
-for k in %s; do rpm --root "$R" --import "$k" || true; done
-%szypper -n --root "$R" --cache-dir %s refresh
-zypper -n --root "$R" --cache-dir %s install --no-recommends --auto-agree-with-licenses %s
-`, q(r.Root), q(r.Stage+"/rpm-home"), q(r.Cache+"/zypper"), r.D.Keys, add.String(), q(r.Cache+"/zypper"), q(r.Cache+"/zypper"), plan.QuoteAll(r.packages()))
-	return []plan.Step{r.step("bootstrap", "Install "+r.D.Name+" with zypper", plan.NS, script,
-			plan.File{Path: r.Stage + "/rpm-home/.rpmmacros", Mode: 0o644, Data: "%_dbpath /usr/lib/sysimage/rpm\n"})},
-		[]plan.Tool{{Name: "zypper", Pkg: "zypper"}, {Name: "rpm", Pkg: "rpm-tools"}}, nil
+	st.Script = script
+	return append(steps, st), tools, nil
 }
 
 // --- apt (Debian, Ubuntu) -------------------------------------------------------
