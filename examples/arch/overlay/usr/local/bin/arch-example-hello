@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Shipped via [[files]] with mode 0755.
+echo "hello from Arch Example — $(uname -sr)"

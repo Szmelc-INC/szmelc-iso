@@ -150,7 +150,12 @@ func (r *Runner) step(ctx context.Context, p *Plan, s Step) error {
 	}
 	// Own process group: a cancelled build takes its whole tree down.
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGTERM) }
+	// PID 1 of a namespace ignores SIGTERM, so follow up with SIGKILL.
+	c.Cancel = func() error {
+		pid := c.Process.Pid
+		time.AfterFunc(1500*time.Millisecond, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+		return syscall.Kill(-pid, syscall.SIGTERM)
+	}
 	c.WaitDelay = 5 * time.Second
 	if err := c.Run(); err != nil {
 		if ctx.Err() != nil {
