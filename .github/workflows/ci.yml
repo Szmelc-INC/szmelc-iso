@@ -2,6 +2,7 @@ name: ci
 
 # Manual / nightly-dispatch only: every PR is built and tested locally
 # (`make check`) before merge; a local timer dispatches this when main moved.
+# gh-nightly-ci
 on:
   workflow_dispatch:
 
